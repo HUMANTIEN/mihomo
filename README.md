@@ -30,13 +30,92 @@
 - Netfilter TCP redirecting. Deploy Mihomo on your Internet gateway with `iptables`.
 - Comprehensive HTTP RESTful API controller
 
+## eBPF transparent proxy / eBPF 透明代理
+
+The [HUMANTIEN fork](https://github.com/HUMANTIEN/mihomo) adds an optional eBPF transparent inbound for local and shared-network (LAN/container/hotspot) traffic. Local interception can use TC or cgroup; shared interception uses TC with interface and source-CIDR selection. This fork has been integrated with ShellCrash and validated in an isolated IPv4 hybrid environment on ImmortalWrt. Other kernels, devices, and IPv6 configurations may behave differently.
+
+HUMANTIEN 分支增加可选的 eBPF 透明入站，支持本机 TC/cgroup 和 LAN、容器或热点的共享网络 TC 转发，并能按下游接口和源网段限定共享流量。已与 ShellCrash 集成，并在 ImmortalWrt 隔离环境中验证 IPv4 混合模式；不代表所有设备、内核或 IPv6 配置均已验证。
+
+### Install with ShellCrash / 通过 ShellCrash 安装（推荐）
+
+Follow the [HUMANTIEN ShellCrash `dev` installation guide](https://github.com/HUMANTIEN/ShellCrash/blob/dev/README_CN.md#ebpf-版本安装). Select the Meta core and the eBPF routing mode in ShellCrash, then configure local, LAN/container, or hybrid interception. On Linux amd64/arm64 ShellCrash downloads and verifies the matching dedicated core automatically if one is not already installed. The regular core is kept separate.
+
+请按 [HUMANTIEN ShellCrash `dev` 分支安装指南](https://github.com/HUMANTIEN/ShellCrash/blob/dev/README_CN.md#ebpf-版本安装) 安装，选择 Meta 内核及 eBPF 路由模式，再配置仅本机、仅 LAN/容器或混合模式。Linux amd64/arm64 上若尚未安装专用内核，ShellCrash 会自动下载并校验对应架构的专用内核，原有普通内核保持独立。
+
+### Manual installation / 手动安装
+
+Prebuilt Linux amd64 and arm64 binaries and SHA-256 checksum files are available in the [pinned ShellCrash eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-03739401357a), built from this fork at commit `03739401357a`. On Linux, use a new writable directory with `curl`, `sha256sum` and `gzip` installed. The following commands reject unsupported systems and architectures and verify the downloaded compressed asset before unpacking it.
+
+[固定版本发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-03739401357a) 提供由本分支提交 `03739401357a` 编译的 Linux amd64/arm64 专用内核压缩包及 SHA-256 校验文件。在 Linux 的空白可写目录中执行以下命令（依赖 `curl`、`sha256sum` 和 `gzip`），会自动选择对应架构，拒绝不支持的平台，并在解压前校验压缩包。
+
+```sh
+(
+  set -eu
+  [ "$(uname -s)" = Linux ] || { echo 'Linux only / 仅支持 Linux' >&2; exit 1; }
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo 'Unsupported architecture / 不支持的架构' >&2; exit 1 ;;
+  esac
+  asset="CrashCore.ebpf-linux-$arch.gz"
+  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-03739401357a/$asset"
+  curl -fSL --proto '=https' --proto-redir '=https' -o "$asset" "$url"
+  curl -fSL --proto '=https' --proto-redir '=https' -o "$asset.sha256" "$url.sha256"
+  sha256sum -c "$asset.sha256"
+  gzip -dc "$asset" > mihomo-ebpf
+  chmod 755 mihomo-ebpf
+)
+```
+
+### Standalone example / 独立运行示例
+
+For Linux IPv4 hybrid interception, the following minimal configuration uses local TC and shared `packet_rewrite`. Replace `br-lan` and `192.168.1.0/24` with an existing downstream interface and the actual client source subnet. Add the listener to your own config and retain your proxy and routing rules; the standalone example uses `DIRECT` and leaves DNS port 53 untouched (`dns-mode: off`). It does not set up LAN forwarding, NAT, or firewall policies for you.
+
+以下为 Linux IPv4 混合模式的最小配置：本机 TC + 共享 `packet_rewrite`。请将 `br-lan` 和 `192.168.1.0/24` 替换为实际已存在的下游接口及客户端源网段。实际使用时将入站加入自己的配置并保留节点与分流规则；独立示例仅走 `DIRECT`，不接管 DNS 53 端口。系统仍需自行配置 LAN 转发、NAT 及防火墙策略。
+
+Save as `config.yaml` in the same directory as `mihomo-ebpf` / 将配置保存为与 `mihomo-ebpf` 同目录的 `config.yaml`：
+
+```yaml
+ipv6: false
+listeners:
+  - name: ebpf-inbound
+    type: ebpf
+    local:
+      enable: true
+      data-plane: tc
+      dns-mode: off
+      ipv6: false
+      bypass-private-address: true
+    shared:
+      enable: true
+      data-plane: packet_rewrite
+      interface: [br-lan]
+      include-source-cidr: [192.168.1.0/24]
+      dns-mode: off
+      ipv6: false
+      bypass-private-address: true
+rules:
+  - MATCH,DIRECT
+```
+
+Test the configuration and launch as root (if already root, omit `sudo`). The configuration check does not test kernel attachment. eBPF needs a compatible kernel with BPF and TC classifier support, sufficient privileges and memlock; cgroup interception additionally requires cgroup v2. Do not run another transparent proxy over the same traffic scope.
+
+检测配置后以 root 权限启动（已经是 root 时无需 `sudo`）。配置检测并不验证实际内核挂载。运行需要内核 BPF/TC 分类器支持、足够的权限及 memlock；若改用 cgroup 入站，还需要 cgroup v2。避免同一流量范围内重复启用其他透明代理。
+
+```sh
+sudo ./mihomo-ebpf -t -d . -f ./config.yaml &&
+  sudo ./mihomo-ebpf -d . -f ./config.yaml
+```
+
+See [eBPF inbound documentation](docs/ebpf-inbound.md) for full configuration, kernel requirements, DNS modes and troubleshooting. / 完整配置、内核要求、DNS 模式及故障排查请参阅 [eBPF 入站文档](docs/ebpf-inbound.md)。
+
 ## Dashboard
 
 A web dashboard with first-class support for this project has been created; it can be checked out at [metacubexd](https://github.com/MetaCubeX/metacubexd).
 
-## Configration example
+## Configuration example
 
-Configuration example is located at [/docs/config.yaml](https://github.com/MetaCubeX/mihomo/blob/Alpha/docs/config.yaml).
+Configuration example is located at [/docs/config.yaml](docs/config.yaml).
 
 ## Docs
 
@@ -45,12 +124,12 @@ Documentation can be found in [mihomo Docs](https://wiki.metacubex.one/).
 ## For development
 
 Requirements:
-[Go 1.20 or newer](https://go.dev/dl/)
+[Go 1.26.11 or newer](https://go.dev/dl/) (as specified in `go.mod`).
 
-Build mihomo:
+Build the HUMANTIEN fork (`Alpha` branch):
 
 ```shell
-git clone https://github.com/MetaCubeX/mihomo.git
+git clone -b Alpha https://github.com/HUMANTIEN/mihomo.git
 cd mihomo && go mod download
 go build
 ```
@@ -61,11 +140,21 @@ Set go proxy if a connection to GitHub is not possible:
 go env -w GOPROXY=https://goproxy.io,direct
 ```
 
-Build with gvisor tun stack:
+Build with gVisor TUN stack:
 
 ```shell
 go build -tags with_gvisor
 ```
+
+Build the Linux eBPF core / 编译 Linux eBPF 专用内核：
+
+```sh
+CGO_ENABLED=0 GOOS=linux go build -tags with_gvisor,with_ebpf -o mihomo-ebpf .
+```
+
+Build on the target architecture or set `GOARCH=amd64` or `GOARCH=arm64` before the build to cross-compile. No separate clang/BPF compilation step is needed. For ShellCrash, keep the Go build information and name the resulting binary `CrashCore.ebpf` in the ShellCrash installation directory.
+
+可在目标架构上编译，或设置 `GOARCH=amd64` / `GOARCH=arm64` 交叉编译；无需额外的 clang/BPF 编译步骤。供 ShellCrash 使用时，请保留 Go 构建信息，并将编译结果命名为 `CrashCore.ebpf` 放入 ShellCrash 安装目录。
 
 ### IPTABLES configuration
 
@@ -87,6 +176,7 @@ API.
 
 ## Credits
 
+- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) (upstream)
 - [Dreamacro/clash](https://github.com/Dreamacro/clash)
 - [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
 - [riobard/go-shadowsocks2](https://github.com/riobard/go-shadowsocks2)
