@@ -47,6 +47,8 @@ type Inbound struct {
 
 	localDNSMode        string
 	sharedDNSMode       string
+	dnsAnswerPolicies   dnsAnswerPolicies
+	dnsIPv6Route        dnsIPv6RouteCache
 	localIPv6           bool
 	sharedIPv6          bool
 	sharedBypassPrivate bool
@@ -174,6 +176,10 @@ func New(ctx context.Context, options LC.EBPF, tunnel C.Tunnel, additions ...inb
 		return nil, err
 	}
 	localEnabled, sharedEnabled := selection.localEnabled, selection.sharedEnabled
+	answerPolicies, err := normalizeDNSAnswerPolicies(options, selection)
+	if err != nil {
+		return nil, err
+	}
 	localDataPlane, cgroupPath, sharedDataPlane := selection.localDataPlane, selection.cgroupPath, selection.sharedDataPlane
 	// A disabled data plane is inert: its option block is not parsed or
 	// validated, so a kept-as-template disabled scope (e.g. shared: {enable:
@@ -276,6 +282,7 @@ func New(ctx context.Context, options LC.EBPF, tunnel C.Tunnel, additions ...inb
 		selfBypass:          selfBypass,
 		localDNSMode:        localDNSMode,
 		sharedDNSMode:       sharedDNSMode,
+		dnsAnswerPolicies:   answerPolicies,
 		localIPv6:           localEnabled && enabledByDefault(options.Local.IPv6),
 		sharedIPv6:          sharedEnabled && enabledByDefault(options.Shared.IPv6),
 		sharedBypassPrivate: options.Shared.BypassPrivateAddress == nil || *options.Shared.BypassPrivateAddress,

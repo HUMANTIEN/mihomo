@@ -177,44 +177,46 @@ func withFakeIP(skipper *fakeip.Skipper, fakePool *fakeip.Pool, fakePool6 *fakei
 				}
 			}
 
-			var rr D.RR
+			var pool *fakeip.Pool
 			switch q.Qtype {
 			case D.TypeA:
-				if fakePool == nil {
-					return handleMsgWithEmptyAnswer(r), nil
-				}
-				ip := fakePool.Lookup(host)
-				rr = &D.A{
-					Hdr: D.RR_Header{Name: q.Name, Rrtype: D.TypeA, Class: D.ClassINET, Ttl: dnsDefaultTTL},
-					A:   ip.AsSlice(),
-				}
+				pool = fakePool
 			case D.TypeAAAA:
-				if fakePool6 == nil {
-					return handleMsgWithEmptyAnswer(r), nil
-				}
-				ip := fakePool6.Lookup(host)
-				rr = &D.AAAA{
-					Hdr:  D.RR_Header{Name: q.Name, Rrtype: D.TypeAAAA, Class: D.ClassINET, Ttl: dnsDefaultTTL},
-					AAAA: ip.AsSlice(),
-				}
+				pool = fakePool6
 			case D.TypeSVCB, D.TypeHTTPS:
 				return handleMsgWithEmptyAnswer(r), nil
 			default:
 				return next(ctx, r)
 			}
-
-			msg := r.Copy()
-			msg.Answer = []D.RR{rr}
-
-			ctx.SetType(icontext.DNSTypeFakeIP)
-			setMsgTTL(msg, uint32(fakeIPTTL))
-			msg.SetRcode(r, D.RcodeSuccess)
-			msg.Authoritative = true
-			msg.RecursionAvailable = true
-
-			return msg, nil
+			if pool == nil {
+				return handleMsgWithEmptyAnswer(r), nil
+			}
+			return fakeIPAnswer(ctx, r, r.Copy(), pool, fakeIPTTL), nil
 		}
 	}
+}
+
+// fakeIPAnswer constructs a single synthetic address using the same enhancer
+// pool and TTL for both the default path and opted-in DNS answer policies.
+func fakeIPAnswer(ctx *icontext.DNSContext, r, msg *D.Msg, pool *fakeip.Pool, fakeIPTTL int) *D.Msg {
+	q := r.Question[0]
+	ip := pool.Lookup(strings.TrimRight(q.Name, "."))
+	hdr := D.RR_Header{Name: q.Name, Rrtype: q.Qtype, Class: D.ClassINET, Ttl: dnsDefaultTTL}
+	var rr D.RR
+	if q.Qtype == D.TypeA {
+		rr = &D.A{Hdr: hdr, A: ip.AsSlice()}
+	} else {
+		rr = &D.AAAA{Hdr: hdr, AAAA: ip.AsSlice()}
+	}
+	msg.Answer = []D.RR{rr}
+
+	ctx.SetType(icontext.DNSTypeFakeIP)
+	setMsgTTL(msg, uint32(fakeIPTTL))
+	msg.SetRcode(r, D.RcodeSuccess)
+	msg.Authoritative = true
+	msg.RecursionAvailable = true
+
+	return msg
 }
 
 // realMsgContainsBypass reports whether a resolved DNS answer contains an
@@ -263,33 +265,25 @@ func withResolver(resolver resolver.Resolver, ipv6 bool) handler {
 	}
 }
 
-func compose(middlewares []middleware, endpoint handler) handler {
-	length := len(middlewares)
-	h := endpoint
-	for i := length - 1; i >= 0; i-- {
-		middleware := middlewares[i]
-		h = middleware(h)
-	}
-
-	return h
-}
-
 func newHandler(resolver resolver.Resolver, mapper *ResolverEnhancer) handler {
-	var middlewares []middleware
+	real := withResolver(resolver, mapper.ipv6)
+	fakeEnabled := mapper.FakeIPEnabled()
+	if mapper.mode != C.DNSNormal && !(fakeEnabled && mapper.fakeIPDisableMapping) {
+		real = withMapping(mapper.mapping)(real)
+	}
 
+	h := real
+	if fakeEnabled {
+		h = withFakeIP(mapper.fakeIPSkipper, mapper.fakeIPPool, mapper.fakeIPPool6, mapper.fakeIPTTL)(h)
+	}
 	if mapper.useHosts {
-		middlewares = append(middlewares, withHosts(mapper.mapping))
+		h = withHosts(mapper.mapping)(h)
+		if fakeEnabled {
+			real = withHosts(mapper.mapping)(real)
+		} else {
+			real = h
+		}
 	}
 
-	disableMapping := false
-	if mapper.mode == C.DNSFakeIP {
-		middlewares = append(middlewares, withFakeIP(mapper.fakeIPSkipper, mapper.fakeIPPool, mapper.fakeIPPool6, mapper.fakeIPTTL))
-		disableMapping = mapper.fakeIPDisableMapping
-	}
-
-	if mapper.mode != C.DNSNormal && !disableMapping {
-		middlewares = append(middlewares, withMapping(mapper.mapping))
-	}
-
-	return compose(middlewares, withResolver(resolver, mapper.ipv6))
+	return withDNSAnswerPolicy(resolver, mapper, h, real)
 }

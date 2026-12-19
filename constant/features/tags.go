@@ -22,5 +22,8 @@ func Tags() (tags []string) {
 	if WithGVisor {
 		tags = append(tags, "with_gvisor")
 	}
+	if ebpfDNSPolicy {
+		tags = append(tags, "with_ebpf", "ebpf_dns_policy")
+	}
 	return
 }

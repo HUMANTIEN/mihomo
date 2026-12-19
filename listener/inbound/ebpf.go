@@ -48,18 +48,18 @@ func NewEBPF(options *EBPFOption) (*EBPF, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &EBPF{
-		Base:   base,
-		config: options,
-		ebpf: LC.EBPF{
-			Network:    options.Network,
-			UDPTimeout: options.UDPTimeout,
-			TCPriority: options.TCPriority,
-			FakeIPICMP: options.FakeIPICMP,
-			Local:      options.Local,
-			Shared:     options.Shared,
-		},
-	}, nil
+	ebpf := LC.EBPF{
+		Network:    options.Network,
+		UDPTimeout: options.UDPTimeout,
+		TCPriority: options.TCPriority,
+		FakeIPICMP: options.FakeIPICMP,
+		Local:      options.Local,
+		Shared:     options.Shared,
+	}
+	if err := sing_ebpf.ValidateDNSAnswerPolicies(ebpf); err != nil {
+		return nil, fmt.Errorf("ebpf inbound %q: %w", options.NameStr, err)
+	}
+	return &EBPF{Base: base, config: options, ebpf: ebpf}, nil
 }
 
 // Config implements constant.InboundListener

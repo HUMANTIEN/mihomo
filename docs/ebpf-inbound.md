@@ -51,6 +51,40 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags "with_gvisor with_ebpf" -o 
 
 Android ARM64 builds are covered by `.github/workflows/build-ebpf.yml`.
 
+## DNS answer policies
+
+The eBPF DNS relay can apply opt-in policies to intercepted TCP and UDP DNS. For a hybrid listener, set `local.dns-mode: off` and `shared.dns-mode: respect_policy` to leave host DNS alone without disabling interception of other local traffic. Source policies are evaluated only after an incoming shared query has already been selected for interception.
+
+```yaml
+listeners:
+  - name: ebpf-dns
+    type: ebpf
+    local:
+      enable: true
+      data-plane: tc
+      dns-mode: off
+      ipv6: true
+    shared:
+      enable: true
+      data-plane: packet_rewrite
+      interface: [docker0]
+      include-source-cidr: [172.17.0.0/16]
+      dns-mode: respect_policy
+      ipv6: true
+      dns-ipv6: off
+      dns-source-policy:
+        - source-cidr: [172.17.0.0/16]
+          mode: fake-ip
+          ipv6: off
+        - source-cidr: [172.17.2.0/24]
+          mode: real-ip
+          ipv6: fake-ip
+```
+
+`mode` controls A replies; the most specific source CIDR wins. `ipv6: off` returns no AAAA. `ipv6: fake-ip` (quoted if necessary for your YAML tooling) returns synthetic AAAA only when the configured resolver confirms both A and AAAA, the DNS IPv6 Fake-IP pool is enabled, and an active IPv6 interception path and usable kernel egress route are available. Otherwise it returns no AAAA, not a real address. For synthesis, configure `dns.enable: true`, `dns.ipv6: true`, `dns.enhanced-mode: fake-ip` and `dns.fake-ip-range6`. Explicit fake A also needs its own pool. If the `dns-ipv6` option is omitted, DNS replies without a matching profile retain the core's usual behavior. You can set `local.dns-ipv6` separately.
+
+This is DNS-answer protection, not an IPv6 firewall or an Internet reachability test. Intercepted protected replies suppress HTTPS/SVCB hints; DNS bypasses, encrypted DNS and direct IPv6 connections are outside the policy.
+
 ## Configuration
 
 > **BREAKING CHANGE**: the top-level `mode: local/shared/hybrid` and the

@@ -63,7 +63,7 @@ func (i *Inbound) newCgroupTCPConnection(conn net.Conn) {
 		return
 	}
 	if hijackDNS(i.localDNSMode, original.Destination) {
-		go i.relayTCPDNS(conn)
+		go i.relayTCPDNS(i.cgroupDNSContext(), conn)
 		return
 	}
 	metadata := &C.Metadata{
@@ -89,14 +89,19 @@ func (i *Inbound) newTCConnection(backend *ECommon.TCBackend, conn net.Conn) {
 		_ = conn.Close()
 		return
 	}
-	_, err = backend.LookupAssignment(ECommon.ProtocolTCP, source, destination, 0, true)
+	assignment, err := backend.LookupAssignment(ECommon.ProtocolTCP, source, destination, 0, true)
 	if err != nil {
 		i.udpWarnings.cleanup.warn(i.logWarn, "lookup TC eBPF TCP assignment: ", err)
 		_ = conn.Close()
 		return
 	}
-	if hijackDNS(i.localDNSMode, destination) {
-		go i.relayTCPDNS(conn)
+	dnsMode, valid := i.tcDNSMode(assignment.Path)
+	if !valid {
+		_ = conn.Close()
+		return
+	}
+	if hijackDNS(dnsMode, destination) {
+		go i.relayTCPDNS(i.tcDNSContext(assignment.Path, assignment.InterfaceIndex, source.Addr()), conn)
 		return
 	}
 	metadata := &C.Metadata{
@@ -156,7 +161,7 @@ func (i *Inbound) newCgroupPacket(data []byte, oob []byte, source netip.AddrPort
 	}
 	if hijackDNS(i.localDNSMode, original.Destination) {
 		clientState := i.udpClientTable.loadOrCreate(client)
-		i.relayUDPDNS(data, client, clientState, original.Destination)
+		i.relayUDPDNS(i.cgroupDNSContext(), data, client, clientState, original.Destination)
 		return
 	}
 	i.forwardLocalUDP(data, client, original.Destination, original.ConnectedUDP)
@@ -181,14 +186,18 @@ func (i *Inbound) newTCPacket(backend *ECommon.TCBackend, data []byte, oob []byt
 		i.udpWarnings.originalDestination.warn(i.logWarn, "lookup TC eBPF UDP assignment: ", err)
 		return
 	}
+	dnsMode, valid := i.tcDNSMode(assignment.Path)
+	if !valid {
+		return
+	}
 	var sourceMAC net.HardwareAddr
 	if assignment.Path == ECommon.TCPathShared && assignment.SourceMACValid != 0 {
 		sourceMAC = net.HardwareAddr(assignment.SourceMAC[:])
 	}
 	i.udpClientTable.setDirectBinding(client, destination, sourceMAC, assignment.SocketCookie)
-	if hijackDNS(i.localDNSMode, destination) {
+	if hijackDNS(dnsMode, destination) {
 		clientState := i.udpClientTable.loadOrCreate(client)
-		i.relayUDPDNS(data, client, clientState, destination)
+		i.relayUDPDNS(i.tcDNSContext(assignment.Path, assignment.InterfaceIndex, client.Addr()), data, client, clientState, destination)
 		return
 	}
 	i.forwardLocalUDP(data, client, destination, false)

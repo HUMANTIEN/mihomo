@@ -3,7 +3,6 @@
 package sing_ebpf
 
 import (
-	"context"
 	"errors"
 	"net"
 	"net/netip"
@@ -48,7 +47,7 @@ func (s *sharedRewrite) NewConnection(conn net.Conn) {
 		return
 	}
 	if hijackDNS(s.inbound.sharedDNSMode, original.Destination) {
-		go s.relayTCPDNS(conn, flow)
+		go s.relayTCPDNS(conn, flow, client.Addr())
 		return
 	}
 	wrapped := &sharedRewriteConn{Conn: conn, shared: s, flow: flow}
@@ -111,7 +110,7 @@ func (s *sharedRewrite) NewPacket(data []byte, oob []byte, source netip.AddrPort
 	}
 	if hijackDNS(s.inbound.sharedDNSMode, original.Destination) {
 		clientState := s.sharedUDPClientTable.loadOrCreate(client)
-		s.relaySharedUDPDNS(data, client, clientState, original.Destination)
+		s.relaySharedUDPDNS(s.dnsContext(client.Addr(), flow.InterfaceIndex()), data, client, clientState, original.Destination)
 		return
 	}
 	s.forwardSharedUDP(data, client, original.Destination, flow)
@@ -138,9 +137,9 @@ func (s *sharedRewrite) forwardSharedUDP(data []byte, client netip.AddrPort, des
 	s.inbound.tunnel.HandleUDPPacket(packet, metadata)
 }
 
-func (s *sharedRewrite) relayTCPDNS(conn net.Conn, flow *ECommon.SharedPacketRewriteFlowHandle) {
+func (s *sharedRewrite) relayTCPDNS(conn net.Conn, flow *ECommon.SharedPacketRewriteFlowHandle, source netip.Addr) {
 	wrapped := &sharedRewriteConn{Conn: conn, shared: s, flow: flow}
-	if err := resolver.RelayDnsConn(context.Background(), wrapped, resolver.DefaultDnsReadTimeout); err != nil {
+	if err := resolver.RelayDnsConn(s.dnsContext(source, flow.InterfaceIndex()), wrapped, resolver.DefaultDnsReadTimeout); err != nil {
 		s.udpWarnings.cleanup.warn(s.inbound.logWarn, "relay hijacked shared TCP DNS: ", err)
 	}
 }

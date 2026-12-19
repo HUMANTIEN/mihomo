@@ -178,6 +178,7 @@ func (i *Inbound) currentDefaultInterfaceName() string {
 }
 
 func (i *Inbound) setDefaultInterfaceName(interfaceName string) {
+	i.dnsIPv6Route.generation.Add(1)
 	state := &i.interfaceMonitor
 	state.access.Lock()
 	state.defaultInterfaceName = interfaceName
@@ -190,6 +191,7 @@ func (i *Inbound) setDefaultInterfaceName(interfaceName string) {
 }
 
 func (i *Inbound) notifyTCInterfaceUpdate() {
+	i.dnsIPv6Route.generation.Add(1)
 	state := &i.interfaceMonitor
 	state.access.Lock()
 	updates := state.updates

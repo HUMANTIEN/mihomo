@@ -19,6 +19,16 @@ type Listener interface {
 	Address() string
 }
 
+// ValidateDNSAnswerPolicies rejects policies that this build cannot apply.
+func ValidateDNSAnswerPolicies(options LC.EBPF) error {
+	local, shared := options.Local.Enable, options.Shared.Enable
+	localEnabled := local == nil && shared == nil || local != nil && *local
+	if localEnabled && options.Local.DNSIPv6 != "" || shared != nil && *shared && (options.Shared.DNSIPv6 != "" || len(options.Shared.DNSSourcePolicy) != 0) {
+		return E.New("eBPF DNS answer policy requires the with_ebpf build tag on linux/android")
+	}
+	return nil
+}
+
 // New creates an eBPF inbound. Without the `with_ebpf` build tag and cgo the
 // feature is unavailable and this returns an error.
 func New(ctx context.Context, options LC.EBPF, tunnel C.Tunnel, additions ...inbound.Addition) (Listener, error) {

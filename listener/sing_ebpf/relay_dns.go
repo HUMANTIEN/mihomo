@@ -12,8 +12,8 @@ import (
 
 // relayTCPDNS relays a hijacked TCP DNS connection into mihomo's own resolver
 // pipeline (the same pipeline behind dns.listen and the type: dns outbound).
-func (i *Inbound) relayTCPDNS(conn net.Conn) {
-	if err := resolver.RelayDnsConn(context.Background(), conn, resolver.DefaultDnsReadTimeout); err != nil {
+func (i *Inbound) relayTCPDNS(ctx context.Context, conn net.Conn) {
+	if err := resolver.RelayDnsConn(ctx, conn, resolver.DefaultDnsReadTimeout); err != nil {
 		i.udpWarnings.cleanup.warn(i.logWarn, "relay hijacked TCP DNS: ", err)
 	}
 }
@@ -21,8 +21,8 @@ func (i *Inbound) relayTCPDNS(conn net.Conn) {
 // relayUDPDNS relays a hijacked UDP DNS query into mihomo's resolver pipeline
 // and writes the reply back to the client through the client's data plane
 // (cgroup redirect write-back or the TC reply socket).
-func (i *Inbound) relayUDPDNS(data []byte, client netip.AddrPort, clientState *udpClientState, destination netip.AddrPort) {
-	ctx, cancel := context.WithTimeout(context.Background(), resolver.DefaultDnsRelayTimeout)
+func (i *Inbound) relayUDPDNS(ctx context.Context, data []byte, client netip.AddrPort, clientState *udpClientState, destination netip.AddrPort) {
+	ctx, cancel := context.WithTimeout(ctx, resolver.DefaultDnsRelayTimeout)
 	defer cancel()
 	buff := make([]byte, resolver.SafeDnsPacketSize)
 	reply, err := resolver.RelayDnsPacket(ctx, data, buff)
@@ -37,8 +37,8 @@ func (i *Inbound) relayUDPDNS(data []byte, client netip.AddrPort, clientState *u
 
 // relaySharedUDPDNS relays a hijacked shared-network UDP DNS query and writes
 // the reply back through the shared rewrite reply path.
-func (s *sharedRewrite) relaySharedUDPDNS(data []byte, client netip.AddrPort, clientState *sharedUDPClientState, destination netip.AddrPort) {
-	ctx, cancel := context.WithTimeout(context.Background(), resolver.DefaultDnsRelayTimeout)
+func (s *sharedRewrite) relaySharedUDPDNS(ctx context.Context, data []byte, client netip.AddrPort, clientState *sharedUDPClientState, destination netip.AddrPort) {
+	ctx, cancel := context.WithTimeout(ctx, resolver.DefaultDnsRelayTimeout)
 	defer cancel()
 	buff := make([]byte, resolver.SafeDnsPacketSize)
 	reply, err := resolver.RelayDnsPacket(ctx, data, buff)
