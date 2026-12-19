@@ -44,9 +44,9 @@ Follow the [HUMANTIEN ShellCrash `dev` installation guide](https://github.com/HU
 
 ### Manual installation / 手动安装
 
-Prebuilt Linux amd64 and arm64 binaries and SHA-256 checksum files are available in the [pinned ShellCrash eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-03739401357a), built from this fork at commit `03739401357a`. On Linux, use a new writable directory with `curl`, `sha256sum` and `gzip` installed. The following commands reject unsupported systems and architectures and verify the downloaded compressed asset before unpacking it.
+Prebuilt Linux amd64 and arm64 binaries and SHA-256 checksum files are available in the [ShellCrash eBPF releases](https://github.com/HUMANTIEN/ShellCrash/releases). The commands below read ShellCrash's current pinned release ID (without executing the downloaded script), select the target architecture and verify the compressed asset. Run them in a new writable directory with `curl`, `sha256sum` and `gzip` installed.
 
-[固定版本发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-03739401357a) 提供由本分支提交 `03739401357a` 编译的 Linux amd64/arm64 专用内核压缩包及 SHA-256 校验文件。在 Linux 的空白可写目录中执行以下命令（依赖 `curl`、`sha256sum` 和 `gzip`），会自动选择对应架构，拒绝不支持的平台，并在解压前校验压缩包。
+[ShellCrash 发布页](https://github.com/HUMANTIEN/ShellCrash/releases) 提供 Linux amd64/arm64 专用内核及 SHA-256 校验文件。以下命令读取当前固定发布版本（不执行下载的脚本）、自动识别架构，并在解压前验证压缩包。请在空白可写目录执行，需安装 `curl`、`sha256sum` 和 `gzip`。
 
 ```sh
 (
@@ -57,8 +57,12 @@ Prebuilt Linux amd64 and arm64 binaries and SHA-256 checksum files are available
     aarch64|arm64) arch=arm64 ;;
     *) echo 'Unsupported architecture / 不支持的架构' >&2; exit 1 ;;
   esac
+  pin=$(curl -fsSL --proto '=https' --proto-redir '=https' \
+    https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev/scripts/libs/ebpf_core.sh)
+  tag=$(printf '%s\n' "$pin" | awk -F= '$1 == "EBPF_CORE_RELEASE" && length($2) == 22 && $2 ~ /^ebpf-core-[0-9a-f]+$/ { print $2 }')
+  [ -n "$tag" ] || { echo 'Missing release pin / 未找到固定发布版本' >&2; exit 1; }
   asset="CrashCore.ebpf-linux-$arch.gz"
-  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-03739401357a/$asset"
+  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/$tag/$asset"
   curl -fSL --proto '=https' --proto-redir '=https' -o "$asset" "$url"
   curl -fSL --proto '=https' --proto-redir '=https' -o "$asset.sha256" "$url.sha256"
   sha256sum -c "$asset.sha256"
