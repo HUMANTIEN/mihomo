@@ -56,6 +56,9 @@ func NewEBPF(options *EBPFOption) (*EBPF, error) {
 		Local:      options.Local,
 		Shared:     options.Shared,
 	}
+	if err := sing_ebpf.ValidateStrictSource(ebpf); err != nil {
+		return nil, fmt.Errorf("ebpf inbound %q: %w", options.NameStr, err)
+	}
 	if err := sing_ebpf.ValidateDNSAnswerPolicies(ebpf); err != nil {
 		return nil, fmt.Errorf("ebpf inbound %q: %w", options.NameStr, err)
 	}

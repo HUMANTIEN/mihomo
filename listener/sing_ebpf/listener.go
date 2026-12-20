@@ -41,10 +41,11 @@ func bindInNamespace(namespacePath string, bind func() error) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = netns.Set(original) }()
+	defer original.Close()
 	if err = netns.Set(ns); err != nil {
 		return E.Cause(err, "enter TC network namespace")
 	}
+	defer func() { _ = netns.Set(original) }()
 	return bind()
 }
 

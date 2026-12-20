@@ -55,6 +55,12 @@ jobs:
           go test -mod=readonly -count=1 -tags "with_gvisor with_ebpf" ./listener ./dns \
             -run '^(TestEBPFDNSAnswerPolicyYAML|TestDNSAnswerPolicy)'
 
+      - name: Test raw TUN socket assignment and Ethernet coexistence
+        run: |
+          sudo modprobe tun
+          go test -mod=readonly -c -tags with_gvisor,with_ebpf,ebpf_integration -o "$RUNNER_TEMP/raw-shared.test" ./listener/sing_ebpf
+          sudo "$RUNNER_TEMP/raw-shared.test" -test.run '^TestRawSharedSocketAssign$' -test.v
+
   build:
     needs:
       - test

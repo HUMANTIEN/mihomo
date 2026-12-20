@@ -23,7 +23,7 @@ func Tags() (tags []string) {
 		tags = append(tags, "with_gvisor")
 	}
 	if ebpfDNSPolicy {
-		tags = append(tags, "with_ebpf", "ebpf_dns_policy")
+		tags = append(tags, "with_ebpf", "ebpf_dns_policy", "ebpf_strict_source")
 	}
 	return
 }

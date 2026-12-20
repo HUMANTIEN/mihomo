@@ -352,7 +352,15 @@ func (i *Inbound) newTCUDPReplySocket(source netip.AddrPort) (*net.UDPConn, erro
 		}
 		return nil
 	}}
-	packetConnection, err := listenConfig.ListenPacket(contextBackground(), network, source.String())
+	if i.tcNamespace == nil {
+		return nil, E.New("TC eBPF reply namespace is closed")
+	}
+	var packetConnection net.PacketConn
+	err := bindInNamespace(i.tcNamespace.Path(), func() error {
+		var err error
+		packetConnection, err = listenConfig.ListenPacket(contextBackground(), network, source.String())
+		return err
+	})
 	if err != nil {
 		return nil, E.Cause(err, "bind eBPF UDP reply socket to ", source)
 	}

@@ -64,6 +64,56 @@ func TestNormalizeBypassExclude(t *testing.T) {
 	}
 }
 
+func TestStrictSourceKeepsFakeIPBehindSelectors(t *testing.T) {
+	listener := &Inbound{
+		sharedOptions:       LC.EBPFShared{StrictSource: true},
+		sharedBypassPrivate: true,
+		fakeIPIPv4Prefix:    netip.MustParsePrefix("10.10.0.0/16"),
+		fakeIPIPv6Prefix:    netip.MustParsePrefix("fdfe:dcba:9876::/96"),
+	}
+	prefixes := listener.sharedPrivateDestinationPrefixes()
+	for _, test := range []struct {
+		address string
+		bypass  bool
+	}{
+		{"10.10.5.6", false}, {"10.11.5.6", true}, {"fdfe:dcba:9876::5", false}, {"fd7a:115c:a1e0::5", true},
+	} {
+		address := netip.MustParseAddr(test.address)
+		var bypass bool
+		for _, prefix := range prefixes {
+			bypass = bypass || prefix.Contains(address)
+		}
+		if bypass != test.bypass {
+			t.Errorf("private bypass for %s = %v, want %v", address, bypass, test.bypass)
+		}
+	}
+}
+
+func TestValidateStrictSource(t *testing.T) {
+	enable := true
+	options := LC.EBPF{Shared: LC.EBPFShared{
+		Enable: &enable, StrictSource: true, DataPlane: sharedDataPlaneSocketAssign,
+		DNSMode: dnsModeRespectPolicy, IncludeSourceCIDR: []netip.Prefix{netip.MustParsePrefix("100.86.33.2/32")},
+	}}
+	if err := ValidateStrictSource(options); err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []func(*LC.EBPF){
+		func(o *LC.EBPF) { o.Shared.IncludeSourceCIDR = nil },
+		func(o *LC.EBPF) { o.Shared.DataPlane = sharedDataPlanePacketRewrite },
+		func(o *LC.EBPF) { o.Shared.DNSMode = dnsModeHijack },
+		func(o *LC.EBPF) { o.Shared.BypassRuleSet = []string{"rules"} },
+		func(o *LC.EBPF) { o.Shared.BypassExclude = []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")} },
+		func(o *LC.EBPF) { o.FakeIPICMP = fakeIPICMPReply },
+	} {
+		invalid := options
+		edit(&invalid)
+		if err := ValidateStrictSource(invalid); err == nil {
+			t.Errorf("unsafe shared TC settings accepted: %+v", invalid)
+		}
+	}
+}
+
 func TestCompileActionPolicyBypassExclude(t *testing.T) {
 	i := &Inbound{
 		enableTCP: true,

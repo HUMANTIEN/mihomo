@@ -19,6 +19,14 @@ type Listener interface {
 	Address() string
 }
 
+// ValidateStrictSource rejects selectors that this build cannot enforce.
+func ValidateStrictSource(options LC.EBPF) error {
+	if options.Shared.StrictSource && options.Shared.Enable != nil && *options.Shared.Enable {
+		return E.New("eBPF strict-source requires with_ebpf on Linux or Android")
+	}
+	return nil
+}
+
 // ValidateDNSAnswerPolicies rejects policies that this build cannot apply.
 func ValidateDNSAnswerPolicies(options LC.EBPF) error {
 	local, shared := options.Local.Enable, options.Shared.Enable

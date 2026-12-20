@@ -8,6 +8,7 @@ import (
 	commonEBPF "github.com/CHIZI-0618/sing-ebpf"
 
 	E "github.com/metacubex/sing/common/exceptions"
+	"go4.org/netipx"
 )
 
 // validateActionPolicyScope keeps data-plane-specific mapping decisions in
@@ -116,7 +117,7 @@ func (i *Inbound) compileActionPolicy() (commonEBPF.CompiledPolicy, error) {
 		})
 	}
 	if i.sharedBypassPrivate {
-		for _, prefix := range eBPFPrivateDestinationPrefixes {
+		for _, prefix := range i.sharedPrivateDestinationPrefixes() {
 			policy.Shared.DestinationCIDR = append(policy.Shared.DestinationCIDR, commonEBPF.CIDRDecision{
 				Prefix: prefix, Action: commonEBPF.DecisionPass,
 			})
@@ -127,12 +128,12 @@ func (i *Inbound) compileActionPolicy() (commonEBPF.CompiledPolicy, error) {
 			Prefix: prefix, Action: commonEBPF.DecisionIntercept,
 		})
 	}
-	if i.fakeIPIPv4Prefix.IsValid() {
+	if !i.sharedOptions.StrictSource && i.fakeIPIPv4Prefix.IsValid() {
 		policy.Shared.DestinationCIDR = append(policy.Shared.DestinationCIDR, commonEBPF.CIDRDecision{
 			Prefix: i.fakeIPIPv4Prefix, Action: commonEBPF.DecisionIntercept,
 		})
 	}
-	if i.fakeIPIPv6Prefix.IsValid() {
+	if !i.sharedOptions.StrictSource && i.fakeIPIPv6Prefix.IsValid() {
 		policy.Shared.DestinationCIDR = append(policy.Shared.DestinationCIDR, commonEBPF.CIDRDecision{
 			Prefix: i.fakeIPIPv6Prefix, Action: commonEBPF.DecisionIntercept,
 		})
@@ -142,6 +143,27 @@ func (i *Inbound) compileActionPolicy() (commonEBPF.CompiledPolicy, error) {
 		return commonEBPF.CompiledPolicy{}, err
 	}
 	return commonEBPF.CompileActionPolicy(policy)
+}
+
+func (i *Inbound) sharedPrivateDestinationPrefixes() []netip.Prefix {
+	if !i.sharedOptions.StrictSource || !i.fakeIPIPv4Prefix.IsValid() && !i.fakeIPIPv6Prefix.IsValid() {
+		return eBPFPrivateDestinationPrefixes
+	}
+	// Force-intercept destinations run ahead of the source gate in sing-ebpf.
+	// Instead remove FakeIP from the ordinary bypass set; only matched sources
+	// take the default interception path for those destinations.
+	var private netipx.IPSetBuilder
+	for _, prefix := range eBPFPrivateDestinationPrefixes {
+		private.AddPrefix(prefix)
+	}
+	if i.fakeIPIPv4Prefix.IsValid() {
+		private.RemovePrefix(i.fakeIPIPv4Prefix)
+	}
+	if i.fakeIPIPv6Prefix.IsValid() {
+		private.RemovePrefix(i.fakeIPIPv6Prefix)
+	}
+	set, _ := private.IPSet() // All prefixes are valid; invalid FakeIP ranges are omitted.
+	return set.Prefixes()
 }
 
 // sharedSourceDefault picks the shared-scope default when no source decision

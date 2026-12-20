@@ -58,6 +58,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags "with_gvisor with_ebpf" -o 
 
 Android ARM64 builds are covered by `.github/workflows/build-ebpf.yml`.
 
+### Strict source selection for TC shared interception
+
+`shared.strict-source: true` on `socket_assign` requires explicit source selectors and a selector-respecting or disabled DNS mode. It keeps Fake-IP destinations behind the source gate rather than forcing them ahead of it. It rejects `bypass-exclude`, `bypass-rule-set`, forced DNS, and Fake-IP ICMP reply on that inbound. Existing policies are unchanged unless this option is enabled. ShellCrash uses a separate inbound with this option for named Tailscale exit clients, leaving Ethernet on `packet_rewrite`.
+
 ## DNS answer policies
 
 The eBPF DNS relay can apply opt-in policies to intercepted TCP and UDP DNS. For a hybrid listener, set `local.dns-mode: off` and `shared.dns-mode: respect_policy` to leave host DNS alone without disabling interception of other local traffic. Source policies are evaluated only after an incoming shared query has already been selected for interception.

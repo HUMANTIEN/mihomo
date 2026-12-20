@@ -171,6 +171,9 @@ func New(ctx context.Context, options LC.EBPF, tunnel C.Tunnel, additions ...inb
 	if len(additions) == 0 {
 		additions = []inbound.Addition{inbound.WithInName("DEFAULT-EBPF")}
 	}
+	if err := ValidateStrictSource(options); err != nil {
+		return nil, err
+	}
 	selection, err := normalizeDataPlanes(options)
 	if err != nil {
 		return nil, err

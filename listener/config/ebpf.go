@@ -41,6 +41,7 @@ type EBPFShared struct {
 	DNSMode              string                `json:"dns-mode" yaml:"dns-mode" inbound:"dns-mode,omitempty"`
 	DNSIPv6              string                `json:"dns-ipv6,omitempty" yaml:"dns-ipv6,omitempty" inbound:"dns-ipv6,omitempty"`
 	DNSSourcePolicy      []EBPFDNSSourcePolicy `json:"dns-source-policy,omitempty" yaml:"dns-source-policy,omitempty" inbound:"dns-source-policy,omitempty"`
+	StrictSource         bool                  `json:"strict-source,omitempty" yaml:"strict-source,omitempty" inbound:"strict-source,omitempty"`
 	Interface            []string              `json:"interface" yaml:"interface" inbound:"interface,omitempty"`
 	DefaultInterface     bool                  `json:"default-interface" yaml:"default-interface" inbound:"default-interface,omitempty"`
 	IPv6                 *bool                 `json:"ipv6" yaml:"ipv6" inbound:"ipv6,omitempty"`

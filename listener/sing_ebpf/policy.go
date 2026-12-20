@@ -145,7 +145,7 @@ func (i *Inbound) refreshBypassCIDRsLocked() error {
 	}
 	sharedPassPrefixes := sharedPrefixes
 	if i.sharedBypassPrivate {
-		sharedPassPrefixes = append(append([]netip.Prefix(nil), eBPFPrivateDestinationPrefixes...), sharedPrefixes...)
+		sharedPassPrefixes = append(append([]netip.Prefix(nil), i.sharedPrivateDestinationPrefixes()...), sharedPrefixes...)
 	}
 	localDecisions := decisions(localPassPrefixes)
 	sharedDecisions := decisions(sharedPassPrefixes)

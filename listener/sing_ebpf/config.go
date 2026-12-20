@@ -379,6 +379,24 @@ func normalizeDataPlanes(options LC.EBPF) (normalizedDataPlanes, error) {
 	return normalizedDataPlanes{localEnabled: localEnabled, localDataPlane: localDataPlane, cgroupPath: cgroupPath, sharedEnabled: sharedEnabled, sharedDataPlane: sharedDataPlane}, nil
 }
 
+// ValidateStrictSource checks the narrower TC policy without touching the kernel.
+func ValidateStrictSource(options LC.EBPF) error {
+	shared := options.Shared
+	if !shared.StrictSource || shared.Enable == nil || !*shared.Enable {
+		return nil
+	}
+	if shared.DataPlane != sharedDataPlaneSocketAssign || len(shared.IncludeSourceCIDR) == 0 && len(shared.IncludeMACAddress) == 0 {
+		return E.New("shared.strict-source requires socket_assign and explicit source selectors")
+	}
+	if shared.DNSMode != dnsModeOff && shared.DNSMode != dnsModeRespectPolicy && shared.DNSMode != dnsModeRespectBypass {
+		return E.New("shared.strict-source requires dns-mode off, respect_policy or respect_bypass")
+	}
+	if len(shared.BypassExclude) != 0 || len(shared.BypassRuleSet) != 0 || options.FakeIPICMP == fakeIPICMPReply {
+		return E.New("shared.strict-source is incompatible with forced DNS, bypass-exclude, bypass-rule-set or FakeIP ICMP replies")
+	}
+	return nil
+}
+
 func normalizeSharedDataPlane(options LC.EBPFShared) (string, error) {
 	switch options.DataPlane {
 	case "", sharedDataPlanePacketRewrite:
