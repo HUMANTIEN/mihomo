@@ -49,9 +49,9 @@ Follow the [HUMANTIEN ShellCrash `dev` installation guide](https://github.com/HU
 
 ### Manual installation / 手动安装
 
-Download the standalone Linux amd64 or arm64 binary from the [HUMANTIEN ShellCrash eBPF release `ebpf-core-918398a227f4`](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4), not the upstream Mihomo releases. The command selects the architecture and checks the compressed binary against the pinned SHA-256 before extracting it. Run it in a new writable directory with `curl`, `sha256sum` and `gzip` installed.
+Download the standalone Linux amd64 or arm64 binary from the [HUMANTIEN ShellCrash eBPF release `ebpf-core-570136a649de`](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-570136a649de), not the upstream Mihomo releases. The command selects the architecture and checks the compressed binary against the pinned SHA-256 before extracting it. Run it in a new writable directory with `curl`, `sha256sum` and `gzip` installed.
 
-请从 [HUMANTIEN ShellCrash 的 `ebpf-core-918398a227f4` 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4) 下载 Linux amd64／arm64 独立内核，而非上游 Mihomo 发布页。以下命令自动识别架构，并在解压前按固定的 SHA-256 校验压缩包。请在空白可写目录执行，需安装 `curl`、`sha256sum` 和 `gzip`。
+请从 [HUMANTIEN ShellCrash 的 `ebpf-core-570136a649de` 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-570136a649de) 下载 Linux amd64／arm64 独立内核，而非上游 Mihomo 发布页。以下命令自动识别架构，并在解压前按固定的 SHA-256 校验压缩包。请在空白可写目录执行，需安装 `curl`、`sha256sum` 和 `gzip`。
 
 ```sh
 (
@@ -60,14 +60,14 @@ Download the standalone Linux amd64 or arm64 binary from the [HUMANTIEN ShellCra
   case "$(uname -m)" in
     x86_64|amd64)
       arch=amd64
-      sha256=8409860779f20489186e10b178a08c8f0d850b90cdd63f7999ed04ebbd8654c4 ;;
+      sha256=564f5c62255e0c155cea3cdd1ba4feb477ff7b664d88a1e23ff17c7a9d8d27e6 ;;
     aarch64|arm64)
       arch=arm64
-      sha256=0a6861b288f3b878be234eda1acf05808345edf482a50400527450fbe1f8754b ;;
+      sha256=9b1b6ae6828fd3f4721b4ac9cb1ae7cacb0be425994a18e6d07157d286f3f5d0 ;;
     *) echo 'Unsupported architecture / 不支持的架构' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-918398a227f4/$asset"
+  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-570136a649de/$asset"
   curl -fSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 -o "$asset" "$url"
   printf '%s  %s\n' "$sha256" "$asset" | sha256sum -c -
   gzip -dc "$asset" > mihomo-ebpf
