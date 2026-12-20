@@ -3,7 +3,7 @@
   <br>Meta Kernel<br>
 </h1>
 
-<h3 align="center">Another Mihomo Kernel.</h3>
+<h3 align="center">HUMANTIEN’s Mihomo fork — optional Linux eBPF transparent proxy / 可选 Linux eBPF 透明代理</h3>
 
 <p align="center">
   <a href="https://goreportcard.com/report/github.com/MetaCubeX/mihomo">
@@ -32,13 +32,14 @@
 
 ## eBPF transparent proxy / eBPF 透明代理
 
-The [HUMANTIEN fork](https://github.com/HUMANTIEN/mihomo) adds an optional eBPF transparent inbound for local and shared-network (LAN/container/hotspot) traffic. Local interception can use TC or cgroup; shared interception uses TC with interface and source-CIDR selection. This fork has been integrated with ShellCrash and validated in an isolated IPv4 hybrid environment on ImmortalWrt. Other kernels, devices, and IPv6 configurations may behave differently.
+This [HUMANTIEN fork](https://github.com/HUMANTIEN/mihomo) builds on [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) and adds an optional eBPF transparent inbound. Choose local TC or cgroup interception, shared TC interception for a LAN, container network or hotspot, or both. Shared interception can be limited by downstream interface and source CIDR. ShellCrash integration and isolated IPv4 hybrid operation were verified previously on ImmortalWrt; the latest backend build has not been retested on hardware. This does not establish compatibility with other devices, kernels or IPv6 setups.
 
-HUMANTIEN 分支增加可选的 eBPF 透明入站，支持本机 TC/cgroup 和 LAN、容器或热点的共享网络 TC 转发，并能按下游接口和源网段限定共享流量。已与 ShellCrash 集成，并在 ImmortalWrt 隔离环境中验证 IPv4 混合模式；不代表所有设备、内核或 IPv6 配置均已验证。
+本项目是基于 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 的 HUMANTIEN 分支，增加可选的 eBPF 透明入站。支持本机 TC 或 cgroup、LAN／容器网络／热点的共享 TC，以及两者同时启用的混合模式；共享流量可按下游接口和源网段限定。此前已在 ImmortalWrt 的隔离环境中验证 ShellCrash 集成及 IPv4 混合模式；本次更新的后端尚未重新进行实机验证，也不代表其他设备、内核或 IPv6 配置均兼容。
 
-The eBPF kernel backend is pinned to the upstream [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf) release. See [eBPF inbound](docs/ebpf-inbound.md) for the current pin and runtime requirements.
+- **Upstream backend / 上游后端：** This fork pins [CHIZI-0618/sing-ebpf v0.1.0-beta.6](https://github.com/CHIZI-0618/sing-ebpf/tree/v0.1.0-beta.6), which provides the loader and matching prebuilt BPF objects. The TC socket-assignment path uses SOCKMAP for UDP listener lookup when supported and can fall back to direct UDP socket lookup. Startup logs report the UDP lookup mode and the fallback reason when available. Socket assignment remains experimental and kernel-dependent. / 本分支固定使用该版本的上游加载器和预编译 BPF 对象。TC 套接字分配路径在内核支持时通过 SOCKMAP 查找 UDP 监听套接字，否则可回退到直接查找；启动日志会报告查找方式及可用的回退原因。套接字分配仍属实验性功能，依赖内核支持。
+- **DNS policy / DNS 策略：** Local and shared traffic can use different DNS modes: `hijack` (default), `respect_policy` (also `respect_bypass`), or `off`. For example, leave host port 53 alone with `local.dns-mode: off` while using `shared.dns-mode: respect_policy` to intercept selected clients. Shared source-CIDR rules can choose real or fake A replies and suppress AAAA or return synthetic AAAA when prerequisites are met. These answer policies do not control encrypted DNS or direct IPv6 connections. / 本机与共享流量可分别选择 `hijack`（默认）、`respect_policy`（也可写作 `respect_bypass`）或 `off`。例如，本机使用 `off` 保留原有 53 端口 DNS，共享侧使用 `respect_policy` 接管符合条件的客户端查询。共享侧可按源网段选择真实或 Fake-IP A 记录，并禁止 AAAA 返回，或在满足条件时返回合成 AAAA。应答策略不限制加密 DNS 或直接 IPv6 连接。
 
-底层 eBPF 后端使用 [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf) 的固定上游版本。当前版本和运行条件见 [eBPF 入站文档](docs/ebpf-inbound.md)。
+See [eBPF inbound / eBPF 入站文档](docs/ebpf-inbound.md) for runtime requirements and configuration details.
 
 ### Install with ShellCrash / 通过 ShellCrash 安装（推荐）
 
@@ -48,28 +49,27 @@ Follow the [HUMANTIEN ShellCrash `dev` installation guide](https://github.com/HU
 
 ### Manual installation / 手动安装
 
-Prebuilt Linux amd64 and arm64 binaries and SHA-256 checksum files are available in the [ShellCrash eBPF releases](https://github.com/HUMANTIEN/ShellCrash/releases). The commands below read ShellCrash's current pinned release ID (without executing the downloaded script), select the target architecture and verify the compressed asset. Run them in a new writable directory with `curl`, `sha256sum` and `gzip` installed.
+Download the standalone Linux amd64 or arm64 binary from the [HUMANTIEN ShellCrash eBPF release `ebpf-core-918398a227f4`](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4), not the upstream Mihomo releases. The command selects the architecture and checks the compressed binary against the pinned SHA-256 before extracting it. Run it in a new writable directory with `curl`, `sha256sum` and `gzip` installed.
 
-[ShellCrash 发布页](https://github.com/HUMANTIEN/ShellCrash/releases) 提供 Linux amd64/arm64 专用内核及 SHA-256 校验文件。以下命令读取当前固定发布版本（不执行下载的脚本）、自动识别架构，并在解压前验证压缩包。请在空白可写目录执行，需安装 `curl`、`sha256sum` 和 `gzip`。
+请从 [HUMANTIEN ShellCrash 的 `ebpf-core-918398a227f4` 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4) 下载 Linux amd64／arm64 独立内核，而非上游 Mihomo 发布页。以下命令自动识别架构，并在解压前按固定的 SHA-256 校验压缩包。请在空白可写目录执行，需安装 `curl`、`sha256sum` 和 `gzip`。
 
 ```sh
 (
   set -eu
   [ "$(uname -s)" = Linux ] || { echo 'Linux only / 仅支持 Linux' >&2; exit 1; }
   case "$(uname -m)" in
-    x86_64|amd64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
+    x86_64|amd64)
+      arch=amd64
+      sha256=8409860779f20489186e10b178a08c8f0d850b90cdd63f7999ed04ebbd8654c4 ;;
+    aarch64|arm64)
+      arch=arm64
+      sha256=0a6861b288f3b878be234eda1acf05808345edf482a50400527450fbe1f8754b ;;
     *) echo 'Unsupported architecture / 不支持的架构' >&2; exit 1 ;;
   esac
-  pin=$(curl -fsSL --proto '=https' --proto-redir '=https' \
-    https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev/scripts/libs/ebpf_core.sh)
-  tag=$(printf '%s\n' "$pin" | awk -F= '$1 == "EBPF_CORE_RELEASE" && length($2) == 22 && $2 ~ /^ebpf-core-[0-9a-f]+$/ { print $2 }')
-  [ -n "$tag" ] || { echo 'Missing release pin / 未找到固定发布版本' >&2; exit 1; }
   asset="CrashCore.ebpf-linux-$arch.gz"
-  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/$tag/$asset"
-  curl -fSL --proto '=https' --proto-redir '=https' -o "$asset" "$url"
-  curl -fSL --proto '=https' --proto-redir '=https' -o "$asset.sha256" "$url.sha256"
-  sha256sum -c "$asset.sha256"
+  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-918398a227f4/$asset"
+  curl -fSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 -o "$asset" "$url"
+  printf '%s  %s\n' "$sha256" "$asset" | sha256sum -c -
   gzip -dc "$asset" > mihomo-ebpf
   chmod 755 mihomo-ebpf
 )
@@ -134,7 +134,7 @@ Documentation can be found in [mihomo Docs](https://wiki.metacubex.one/).
 Requirements:
 [Go 1.26.11 or newer](https://go.dev/dl/) (as specified in `go.mod`).
 
-Build the HUMANTIEN fork (`Alpha` branch):
+Build the HUMANTIEN fork from its `Alpha` branch, not from upstream MetaCubeX / 请从 HUMANTIEN 分支的 `Alpha` 构建，不要克隆 MetaCubeX 上游仓库：
 
 ```shell
 git clone -b Alpha https://github.com/HUMANTIEN/mihomo.git
@@ -184,7 +184,8 @@ API.
 
 ## Credits
 
-- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) (upstream)
+- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) (upstream core / 上游核心)
+- [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf) (upstream eBPF backend / 上游 eBPF 后端)
 - [Dreamacro/clash](https://github.com/Dreamacro/clash)
 - [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
 - [riobard/go-shadowsocks2](https://github.com/riobard/go-shadowsocks2)
