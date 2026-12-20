@@ -180,32 +180,33 @@ func (s *internalListenerSet) selectedPort() uint16 {
 	return s.port
 }
 
-// registerTCTCPListeners publishes the internal TCP listening sockets to the
-// TC backend so the kernel TC programs can steer assigned client flows into
-// them (ipv6=false = IPv4, ipv6=true = IPv6).
-func (s *internalListenerSet) registerTCTCPListeners(backend *commonEBPF.TCBackend) error {
+// registerTCListeners publishes the private TCP and UDP sockets to the TC
+// backend. For UDP, sing-ebpf falls back to direct lookup if SOCKMAP is unusable.
+func (s *internalListenerSet) registerTCListeners(backend *commonEBPF.TCBackend) error {
 	s.access.Lock()
 	defer s.access.Unlock()
-	for _, registration := range []struct {
-		ipv6     bool
-		listener net.Listener
+	for _, registration := range [...]struct {
+		entry *internalListener
+		ipv6  bool
+		udp   bool
 	}{
-		{false, nil},
-		{true, nil},
+		{s.tcp4, false, false},
+		{s.tcp6, true, false},
+		{s.udp4, false, true},
+		{s.udp6, true, true},
 	} {
-		if registration.ipv6 {
-			if s.tcp6 != nil {
-				registration.listener = s.tcp6.listener
-			}
-		} else if s.tcp4 != nil {
-			registration.listener = s.tcp4.listener
-		}
-		if registration.listener == nil {
+		if registration.entry == nil {
 			continue
 		}
-		conn, loaded := registration.listener.(syscall.Conn)
-		if !loaded {
-			return E.New("TC eBPF TCP listener does not expose syscall.Conn")
+		var socket any = registration.entry.listener
+		register := backend.RegisterTCPListener
+		if registration.udp {
+			socket = registration.entry.packet
+			register = backend.RegisterUDPListener
+		}
+		conn, ok := socket.(syscall.Conn)
+		if !ok {
+			return E.New("TC eBPF listener does not expose syscall.Conn")
 		}
 		raw, err := conn.SyscallConn()
 		if err != nil {
@@ -213,7 +214,7 @@ func (s *internalListenerSet) registerTCTCPListeners(backend *commonEBPF.TCBacke
 		}
 		var registerErr error
 		if err = raw.Control(func(fd uintptr) {
-			registerErr = backend.RegisterTCPListener(registration.ipv6, int(fd))
+			registerErr = register(registration.ipv6, int(fd))
 		}); err != nil {
 			return err
 		}

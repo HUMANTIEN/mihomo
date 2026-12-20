@@ -67,7 +67,7 @@ require (
 
 require (
 	github.com/cilium/ebpf v0.22.1-0.20261119135504-862b60f0fc93 // indirect
-	github.com/sagernet/sing v0.9.7-0.20261125122036-9b11dbe28a7d // indirect
+	github.com/sagernet/sing v0.9.7-0.20261219001901-c2d2d0790875 // indirect
 )
 
 // lastest version compatible with golang1.20
@@ -86,7 +86,7 @@ require (
 )
 
 require (
-	github.com/CHIZI-0618/sing-ebpf v0.1.0-beta.3
+	github.com/CHIZI-0618/sing-ebpf v0.1.0-beta.6
 	github.com/RyuaNerin/go-krypto v1.3.0 // indirect
 	github.com/Yawning/aez v0.0.0-20211027044916-e49e68abd344 // indirect
 	github.com/ajg/form v1.7.1 // indirect

@@ -36,6 +36,10 @@ The [HUMANTIEN fork](https://github.com/HUMANTIEN/mihomo) adds an optional eBPF 
 
 HUMANTIEN 分支增加可选的 eBPF 透明入站，支持本机 TC/cgroup 和 LAN、容器或热点的共享网络 TC 转发，并能按下游接口和源网段限定共享流量。已与 ShellCrash 集成，并在 ImmortalWrt 隔离环境中验证 IPv4 混合模式；不代表所有设备、内核或 IPv6 配置均已验证。
 
+The eBPF kernel backend is pinned to the upstream [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf) release. See [eBPF inbound](docs/ebpf-inbound.md) for the current pin and runtime requirements.
+
+底层 eBPF 后端使用 [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf) 的固定上游版本。当前版本和运行条件见 [eBPF 入站文档](docs/ebpf-inbound.md)。
+
 ### Install with ShellCrash / 通过 ShellCrash 安装（推荐）
 
 Follow the [HUMANTIEN ShellCrash `dev` installation guide](https://github.com/HUMANTIEN/ShellCrash/blob/dev/README_CN.md#ebpf-版本安装). Select the Meta core and the eBPF routing mode in ShellCrash, then configure local, LAN/container, or hybrid interception. On Linux amd64/arm64 ShellCrash downloads and verifies the matching dedicated core automatically if one is not already installed. The regular core is kept separate.

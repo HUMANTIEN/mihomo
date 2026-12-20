@@ -51,7 +51,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -count=1 -tags "with_gvisor with_ebpf" ./listener/sing_ebpf/...
+          go test -mod=readonly -count=1 -tags "with_gvisor with_ebpf" ./listener/sing_ebpf ./listener/inbound
+          go test -mod=readonly -count=1 -tags "with_gvisor with_ebpf" ./listener ./dns \
+            -run '^(TestEBPFDNSAnswerPolicyYAML|TestDNSAnswerPolicy)'
 
   build:
     needs:

@@ -197,7 +197,10 @@ func (s *sharedRewrite) dnsContext(source netip.Addr, interfaceIndex uint32) con
 			return false
 		}
 		dataPlane := s.dataPlaneInstance()
-		if dataPlane == nil || !dataPlane.IsEnabled() || dataPlane.RequiresRebuild() {
+		if dataPlane == nil {
+			return false
+		}
+		if state := dataPlane.State(); !state.Enabled || state.RequiresRebuild {
 			return false
 		}
 		return dnsInterfaceAttached(dataPlane.AttachmentDiagnostics(), true, interfaceIndex) &&

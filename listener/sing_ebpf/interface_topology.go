@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 
+	ECommon "github.com/CHIZI-0618/sing-ebpf"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/sing/common/control"
 )
@@ -41,7 +42,21 @@ func (i *Inbound) tcAttachmentDescriptions() []string {
 	if i.tcDataPlane == nil {
 		return nil
 	}
-	return i.tcDataPlane.AttachmentDescriptions()
+	return attachmentDescriptions(i.tcDataPlane.AttachmentDiagnostics(), false)
+}
+
+// Keep attachment change logs stable while consuming upstream snapshots.
+func attachmentDescriptions(attachments []ECommon.AttachmentInfo, sharedRewrite bool) []string {
+	descriptions := make([]string, 0, len(attachments))
+	for _, attachment := range attachments {
+		description := attachment.InterfaceName + "("
+		if !sharedRewrite {
+			description += attachment.Role + "," + attachment.Framing + ","
+		}
+		descriptions = append(descriptions, description+attachment.Mechanism+")")
+	}
+	slices.Sort(descriptions)
+	return descriptions
 }
 
 func (i *Inbound) repairTCInfrastructure() (bool, error) {

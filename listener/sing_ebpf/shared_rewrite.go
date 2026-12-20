@@ -338,7 +338,7 @@ func (s *sharedRewrite) runFlowJanitor(ctx context.Context, done chan<- struct{}
 	belowExitRounds := 0
 	var lastReservationFailures uint64
 	scanInProgress := false
-	attachmentActive := s.dataPlane != nil && s.dataPlane.IsEnabled()
+	attachmentActive := s.dataPlane != nil && s.dataPlane.State().Enabled
 	resetSweepTimer := func() {
 		if !sweepTimer.Stop() {
 			select {
@@ -394,7 +394,7 @@ func (s *sharedRewrite) runFlowJanitor(ctx context.Context, done chan<- struct{}
 			resetReleaseTimer(backend)
 			continue
 		}
-		if s.dataPlane == nil || !s.dataPlane.IsEnabled() {
+		if s.dataPlane == nil || !s.dataPlane.State().Enabled {
 			attachmentActive = false
 			pressure = false
 			knownPressure = false

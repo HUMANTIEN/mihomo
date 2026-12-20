@@ -440,10 +440,8 @@ func (i *Inbound) start() error {
 	}
 	if i.selfBypass != nil {
 		i.unregisterSocketProtect = dialer.RegisterSocketProtectFunc(func(_ context.Context, network, address string, rawConn syscall.RawConn) error {
-			// The registration token is only needed to unregister while the
-			// socket is alive; beta.3 reclaims closed sockets through
-			// proc_fd_reclaim when the self-bypass map fills up, so the token is
-			// not retained here.
+			// The dialer callback does not own socket closure. Leave stale
+			// cookie reclamation to the backend rather than retaining tokens.
 			_, err := i.selfBypass.RegisterSocket(rawConn)
 			return err
 		})
@@ -531,7 +529,7 @@ func (i *Inbound) start() error {
 		if err != nil {
 			return err
 		}
-		if err = i.tcListeners.registerTCTCPListeners(backend); err != nil {
+		if err = i.tcListeners.registerTCListeners(backend); err != nil {
 			return E.Errors(err, backend.Close())
 		}
 		tcIPv6Enabled := localTCEnabled && i.localIPv6 || sharedSocketAssignEnabled && i.sharedIPv6
@@ -640,6 +638,15 @@ func (i *Inbound) logInboundReady(network, defaultInterface, localInterface stri
 		i.tcListeners.String(),
 		i.tcPriority,
 	)
+	if dataPlane != nil && i.enableUDP {
+		diagnostic := dataPlane.TCDiagnostics()
+		if diagnostic.UDPListenerLookupMode != "" {
+			log.Infoln("[EBPF] TC UDP delivery: lookup=%s", diagnostic.UDPListenerLookupMode)
+			if diagnostic.UDPListenerLookupFallback != "" {
+				log.Infoln("[EBPF] TC UDP delivery fallback: %s", diagnostic.UDPListenerLookupFallback)
+			}
+		}
+	}
 }
 
 func (i *Inbound) selfBypassMode() string {
@@ -897,7 +904,7 @@ func (i *Inbound) sharedRewriteDataPlane() sharedKernelRuntime {
 
 func (i *Inbound) sharedRewriteRetryOutcome() tcSharedRewriteOutcome {
 	if shared := i.sharedRewriteInstance(); shared != nil {
-		if dataPlane := shared.dataPlaneInstance(); dataPlane != nil && dataPlane.RequiresRebuild() {
+		if dataPlane := shared.dataPlaneInstance(); dataPlane != nil && dataPlane.State().RequiresRebuild {
 			return tcSharedRewriteUnrecoverable
 		}
 	}

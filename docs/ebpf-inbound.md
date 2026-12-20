@@ -5,10 +5,17 @@ data path and the optional shared-network TC (hotspot) data path. The feature
 is enabled only in builds with the `with_ebpf` build tag on Linux or Android.
 Other platforms compile with a stub that returns an explicit unsupported error.
 
-The eBPF business layer is extracted into the `github.com/CHIZI-0618/sing-ebpf`
-dependency. BPF objects ship pre-generated inside that module, so a mihomo
-build needs no clang step; the backend is pure Go and builds with
-`CGO_ENABLED=0`.
+Mihomo uses [sing-ebpf v0.1.0-beta.6](https://github.com/CHIZI-0618/sing-ebpf/tree/v0.1.0-beta.6)
+as its upstream kernel backend. The pinned module includes both the Go loader
+and its matching pre-generated BPF objects; builds need neither clang nor cgo.
+Mihomo still owns configuration, routing, DNS and Fake-IP policy, and the
+shared-interface ARP announcement lease.
+
+TC socket assignment can register UDP listeners in SOCKMAP when supported.
+If UDP registration is not available, sing-ebpf can use direct UDP socket
+lookup instead. Availability still depends on the kernel and the delivery
+path; the upgrade does not change the default interception scopes or make
+socket assignment non-experimental.
 
 ## Supported environments
 
