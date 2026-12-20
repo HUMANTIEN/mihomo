@@ -41,6 +41,28 @@ This [HUMANTIEN fork](https://github.com/HUMANTIEN/mihomo) builds on [MetaCubeX/
 
 See [eBPF inbound / eBPF 入站文档](docs/ebpf-inbound.md) for runtime requirements and configuration details.
 
+### Platform direct outbound / 平台优化直连出口
+
+`type: platform-direct` has no relay server. For named TCP 443 destinations, it tries addresses from the direct resolver and up to two optional HTTPS DNS (`doh`) endpoints, accepting only a successful TLS handshake verified for the original hostname. The application then negotiates its own TLS on a fresh direct connection. UDP and other ports use ordinary direct behavior. The probe cannot verify page loads or game login; no proxy is selected automatically.
+
+`type: platform-direct` 不使用中转节点。对带域名的 TCP 443 连接，它从直连解析和最多两个可选的 `doh` 地址收集候选，并校验原域名的 TLS 握手，再为应用建立独立的直连连接。UDP 和其他端口按普通直连处理。探测不代表页面或游戏登录一定可用，也不会自动切换到代理。
+
+```yaml
+proxies:
+  - name: SC-PLATFORM-OPTIMIZED
+    type: platform-direct
+    doh: [https://doh.pub/dns-query, https://doh.360.cn/dns-query]
+proxy-groups:
+  - name: SC-PLATFORM
+    type: select
+    proxies: [SC-PLATFORM-OPTIMIZED, DIRECT]
+rules:
+  - DOMAIN,store.steampowered.com,SC-PLATFORM
+  - MATCH,DIRECT
+```
+
+For manual proxy fallback, add an existing proxy group to `SC-PLATFORM` and choose it in the dashboard. Explicitly reference this outbound: it is excluded from `include-all` groups so unrelated traffic does not silently go direct. / 如需备用节点，在 `SC-PLATFORM` 加入现有策略组并在面板手动切换。该出口不会被 `include-all` 自动收录。
+
 ### Install with ShellCrash / 通过 ShellCrash 安装（推荐）
 
 Follow the [HUMANTIEN ShellCrash `dev` installation guide](https://github.com/HUMANTIEN/ShellCrash/blob/dev/README_CN.md#ebpf-版本安装). Select the Meta core and the eBPF routing mode in ShellCrash, then configure local, LAN/container, or hybrid interception. On Linux amd64/arm64 ShellCrash downloads and verifies the matching dedicated core automatically if one is not already installed. The regular core is kept separate.
@@ -49,9 +71,9 @@ Follow the [HUMANTIEN ShellCrash `dev` installation guide](https://github.com/HU
 
 ### Manual installation / 手动安装
 
-Download the standalone Linux amd64 or arm64 binary from the [HUMANTIEN ShellCrash eBPF release `ebpf-core-570136a649de`](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-570136a649de), not the upstream Mihomo releases. The command selects the architecture and checks the compressed binary against the pinned SHA-256 before extracting it. Run it in a new writable directory with `curl`, `sha256sum` and `gzip` installed.
+Download the standalone Linux amd64 or arm64 binary from the [HUMANTIEN ShellCrash eBPF release `ebpf-core-66888b8f8379`](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-66888b8f8379), not the upstream Mihomo releases. The command selects the architecture and checks the compressed binary against the pinned SHA-256 before extracting it. Run it in a new writable directory with `curl`, `sha256sum` and `gzip` installed.
 
-请从 [HUMANTIEN ShellCrash 的 `ebpf-core-570136a649de` 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-570136a649de) 下载 Linux amd64／arm64 独立内核，而非上游 Mihomo 发布页。以下命令自动识别架构，并在解压前按固定的 SHA-256 校验压缩包。请在空白可写目录执行，需安装 `curl`、`sha256sum` 和 `gzip`。
+请从 [HUMANTIEN ShellCrash 的 `ebpf-core-66888b8f8379` 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-66888b8f8379) 下载 Linux amd64／arm64 独立内核，而非上游 Mihomo 发布页。以下命令自动识别架构，并在解压前按固定的 SHA-256 校验压缩包。请在空白可写目录执行，需安装 `curl`、`sha256sum` 和 `gzip`。
 
 ```sh
 (
@@ -60,14 +82,14 @@ Download the standalone Linux amd64 or arm64 binary from the [HUMANTIEN ShellCra
   case "$(uname -m)" in
     x86_64|amd64)
       arch=amd64
-      sha256=564f5c62255e0c155cea3cdd1ba4feb477ff7b664d88a1e23ff17c7a9d8d27e6 ;;
+      sha256=8a6f41985a70dc5c76931729a4e71b1fdb86e0c1af12ed6bf6c6588be896008c ;;
     aarch64|arm64)
       arch=arm64
-      sha256=9b1b6ae6828fd3f4721b4ac9cb1ae7cacb0be425994a18e6d07157d286f3f5d0 ;;
+      sha256=ba1c2c72778aa77122dec95d4728eecf07d4d206d529964e695ba3a7778dba59 ;;
     *) echo 'Unsupported architecture / 不支持的架构' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-570136a649de/$asset"
+  url="https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-66888b8f8379/$asset"
   curl -fSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 -o "$asset" "$url"
   printf '%s  %s\n' "$sha256" "$asset" | sha256sum -c -
   gzip -dc "$asset" > mihomo-ebpf
