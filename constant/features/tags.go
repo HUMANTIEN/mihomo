@@ -1,6 +1,7 @@
 package features
 
 func Tags() (tags []string) {
+	tags = append(tags, "platform_direct")
 	if CMFA {
 		tags = append(tags, "cmfa")
 	}
