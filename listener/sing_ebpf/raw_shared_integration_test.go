@@ -66,6 +66,7 @@ func TestRawSharedSocketAssign(t *testing.T) {
 	dest4 := netip.MustParseAddrPort("198.51.100.20:18765")
 	dest6 := netip.MustParseAddrPort("[2001:db8::20]:18765")
 	destLAN := netip.MustParseAddrPort("203.0.113.20:18765")
+	otherLANPort := netip.AddrPortFrom(destLAN.Addr(), destLAN.Port()+1)
 	fake4 := netip.MustParseAddrPort("198.18.0.20:18765")
 	fake6 := netip.MustParseAddrPort("[fdfe:dcba:9876::20]:18765")
 	resolver.EBFPFakeIPRanges.Set(netip.MustParsePrefix("198.18.0.0/16"), netip.MustParsePrefix("fdfe:dcba:9876::/96"))
@@ -163,7 +164,8 @@ func TestRawSharedSocketAssign(t *testing.T) {
 		failures: make(chan error, 1),
 		inbounds: map[rawSharedFlow]string{
 			{v4, dest4}: tailName, {v6, dest6}: tailName,
-			{v4, fake4}: tailName, {v6, fake6}: tailName, {lan, destLAN}: lanName,
+			{v4, fake4}: tailName, {v6, fake6}: tailName,
+			{lan, destLAN}: lanName, {lan, otherLANPort}: lanName,
 		},
 	}
 	t.Cleanup(func() {
@@ -175,7 +177,9 @@ func TestRawSharedSocketAssign(t *testing.T) {
 	})
 	lanInbound := startRawSharedInbound(t, echo, lanName, lanLink, "packet_rewrite", false, lan)
 	t.Cleanup(func() { rawSharedMust(t, "close LAN inbound", lanInbound.Close()) })
+	checkRawSharedUDPExpiry(t, client, lanInbound.sharedRewrite, lan, destLAN, otherLANPort, lanName)
 	checkRawSharedEcho(t, client, rawSharedFlow{lan, destLAN}, lanName)
+	checkRawSharedDNS(t, client, lan, netip.AddrPortFrom(destLAN.Addr(), 53))
 
 	tailInbound := startRawSharedInbound(t, echo, tailName, tailLink, "socket_assign", true, v4, v6)
 	t.Cleanup(func() { rawSharedMust(t, "close Tailnet inbound", tailInbound.Close()) })
@@ -363,6 +367,70 @@ func dialRawShared(t *testing.T, client *tcNamespace, network string, source net
 	rawSharedMust(t, fmt.Sprintf("dial %s from %v to %v", network, source, dest), err)
 	rawSharedMust(t, "set probe deadline", conn.SetDeadline(time.Now().Add(timeout)))
 	return conn
+}
+
+func checkRawSharedUDPExpiry(t *testing.T, client *tcNamespace, shared *sharedRewrite, source netip.Addr, active, idle netip.AddrPort, name string) {
+	t.Helper()
+	var socket *net.UDPConn
+	rawSharedMust(t, "open a single LAN UDP source socket", bindInNamespace(client.Path(), func() error {
+		var err error
+		socket, err = net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(source, 0)))
+		return err
+	}))
+	defer socket.Close()
+	probe := func(dest netip.AddrPort) {
+		t.Helper()
+		rawSharedMust(t, "set LAN UDP probe deadline", socket.SetDeadline(time.Now().Add(4*time.Second)))
+		_, err := socket.WriteToUDPAddrPort([]byte(rawSharedPayload), dest)
+		rawSharedMust(t, "send LAN UDP request", err)
+		var reply [64]byte
+		n, from, err := socket.ReadFromUDPAddrPort(reply[:])
+		rawSharedMust(t, "read LAN UDP reply", err)
+		if from != dest || string(reply[:n]) != name+":"+rawSharedPayload {
+			t.Fatalf("UDP probe to %v got %q from %v", dest, reply[:n], from)
+		}
+	}
+	probe(idle)
+	probe(active)
+
+	sourcePort := socket.LocalAddr().(*net.UDPAddr).AddrPort()
+	shard := shared.sharedUDPClientTable.clientShard(sourcePort)
+	shard.access.RLock()
+	state := shard.clients[sourcePort]
+	shard.access.RUnlock()
+	if state == nil {
+		t.Fatal("LAN UDP socket did not create shared bindings")
+	}
+	now := time.Now()
+	state.access.Lock()
+	idleBinding, activeBinding := state.bindings[idle], state.bindings[active]
+	if idleBinding != nil {
+		idleBinding.lastActive = now.Add(-10 * time.Minute)
+	}
+	state.access.Unlock()
+	if idleBinding == nil || activeBinding == nil {
+		t.Fatal("expected two LAN destinations on the same UDP source socket")
+	}
+	shared.releaseFlows(shared.sharedUDPClientTable.sweepIdleAt(now, 5*time.Minute))
+	state.access.Lock()
+	remaining, old := state.bindings[active], state.bindings[idle]
+	state.access.Unlock()
+	if remaining != activeBinding || old != nil {
+		t.Fatal("UDP reap must remove only the idle destination")
+	}
+	backend := shared.sharedBackendInstance()
+	checkToken := func(binding *sharedUDPRedirectBinding) error {
+		_, ref, err := backend.LookupFlow(unix.IPPROTO_UDP, sourcePort, netip.AddrPortFrom(binding.address, shared.listeners.selectedPort()))
+		shared.releaseFlow(ref)
+		return err
+	}
+	if err := checkToken(idleBinding); !errors.Is(err, unix.ENOENT) {
+		t.Fatalf("expired LAN UDP binding still owns a kernel token: %v", err)
+	}
+	rawSharedMust(t, "active LAN UDP binding still owns its kernel token", checkToken(activeBinding))
+	probe(active)
+	probe(idle)
+	t.Log("idle UDP destination released its kernel token while the same source socket stayed active")
 }
 
 func checkRawSharedEcho(t *testing.T, client *tcNamespace, flow rawSharedFlow, name string) {

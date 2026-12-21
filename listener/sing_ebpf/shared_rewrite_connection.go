@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"time"
 
 	ECommon "github.com/CHIZI-0618/sing-ebpf"
 	"github.com/metacubex/mihomo/adapter/inbound"
@@ -89,34 +90,26 @@ func (s *sharedRewrite) NewPacket(data []byte, oob []byte, source netip.AddrPort
 	}
 	client := source
 	tokenDestination := netip.AddrPortFrom(tokenAddress, s.listeners.selectedPort())
-	cached, bindingReady, loaded := s.sharedUDPClientTable.cachedPacketState(client, tokenAddress)
-	original := cached.original
-	flow := cached.sharedFlow
-	retainedFlow := false
-	if !loaded {
-		original, flow, err = backend.LookupFlow(ECommon.ProtocolUDP, client, tokenDestination)
+	clientState, binding := s.sharedUDPClientTable.cachedPacketState(client, tokenAddress)
+	if binding == nil {
+		original, flow, err := backend.LookupFlow(ECommon.ProtocolUDP, client, tokenDestination)
 		if err != nil {
 			s.udpWarnings.originalDestination.warn(s.inbound.logWarn, "lookup shared-network UDP original destination: ", err)
 			return
 		}
-		retainedFlow = true
+		var released *ECommon.SharedPacketRewriteFlowHandle
+		clientState, binding, released = s.sharedUDPClientTable.bind(client, nil, original, tokenAddress, flow, time.Now())
+		s.releaseFlow(released)
 	}
-	if !bindingReady {
-		released, installed := s.sharedUDPClientTable.setSharedBinding(client, original, tokenAddress, flow)
-		if retainedFlow && !installed {
-			s.releaseFlow(flow)
-		}
-		s.releaseFlows(released)
-	}
-	if hijackDNS(s.inbound.sharedDNSMode, original.Destination) {
-		clientState := s.sharedUDPClientTable.loadOrCreate(client)
-		s.relaySharedUDPDNS(s.dnsContext(client.Addr(), flow.InterfaceIndex()), data, client, clientState, original.Destination)
+	destination := binding.original.Destination
+	if hijackDNS(s.inbound.sharedDNSMode, destination) {
+		s.relaySharedUDPDNS(s.dnsContext(client.Addr(), binding.flow.InterfaceIndex()), data, client, clientState, destination)
 		return
 	}
-	s.forwardSharedUDP(data, client, original.Destination, flow)
+	s.forwardSharedUDP(data, client, destination, clientState)
 }
 
-func (s *sharedRewrite) forwardSharedUDP(data []byte, client netip.AddrPort, destination netip.AddrPort, flow *ECommon.SharedPacketRewriteFlowHandle) {
+func (s *sharedRewrite) forwardSharedUDP(data []byte, client netip.AddrPort, destination netip.AddrPort, clientState *sharedUDPClientState) {
 	metadata := &C.Metadata{
 		NetWork: C.UDP,
 		Type:    C.EBPF,
@@ -126,7 +119,6 @@ func (s *sharedRewrite) forwardSharedUDP(data []byte, client netip.AddrPort, des
 		SrcPort: client.Port(),
 	}
 	inbound.ApplyAdditions(metadata, s.inbound.additions...)
-	clientState := s.sharedUDPClientTable.loadOrCreate(client)
 	packet := &sharedRewritePacket{
 		shared:      s,
 		client:      client,
@@ -144,9 +136,9 @@ func (s *sharedRewrite) relayTCPDNS(conn net.Conn, flow *ECommon.SharedPacketRew
 	}
 }
 
-func (s *sharedRewrite) releaseFlows(releases []sharedUDPRedirectRelease) {
-	for _, release := range releases {
-		s.releaseFlow(release.sharedFlow)
+func (s *sharedRewrite) releaseFlows(flows []*ECommon.SharedPacketRewriteFlowHandle) {
+	for _, flow := range flows {
+		s.releaseFlow(flow)
 	}
 }
 
@@ -186,8 +178,8 @@ func (p *sharedRewritePacket) WriteBack(b []byte, addr net.Addr) (int, error) {
 		return 0, E.New("missing shared-network UDP state for ", p.client)
 	}
 	destinationAddress := destination.AddrPort()
-	binding, loaded := p.clientState.redirectBinding(destinationAddress)
-	if !loaded {
+	binding := p.clientState.redirectBinding(destinationAddress)
+	if binding == nil {
 		var err error
 		binding, err = p.reserveReplyBinding(destinationAddress)
 		if err != nil {
@@ -200,38 +192,29 @@ func (p *sharedRewritePacket) WriteBack(b []byte, addr net.Addr) (int, error) {
 	return len(b), nil
 }
 
-func (p *sharedRewritePacket) reserveReplyBinding(destination netip.AddrPort) (sharedUDPRedirectBinding, error) {
-	template, loaded := p.clientState.replyTemplate(destination, true)
-	if !loaded {
-		template, loaded = p.clientState.replyTemplate(destination, false)
-	}
-	if !loaded {
-		return sharedUDPRedirectBinding{}, E.New("shared-network UDP reply alias limit reached or base flow unavailable")
+func (p *sharedRewritePacket) reserveReplyBinding(destination netip.AddrPort) (*sharedUDPRedirectBinding, error) {
+	template, sourceMAC := p.clientState.replyTemplate(destination)
+	if template == nil {
+		return nil, E.New("shared-network UDP reply alias limit reached or base flow unavailable")
 	}
 	backend := p.shared.sharedBackendInstance()
 	if backend == nil {
-		return sharedUDPRedirectBinding{}, E.New("shared-network eBPF backend is closed")
+		return nil, E.New("shared-network eBPF backend is closed")
 	}
-	sourceMAC := p.clientState.sourceMACAddress()
-	redirectAddress, flow, err := backend.ReserveUDPReplyFlow(template.sharedFlow, destination, sourceMAC)
+	redirectAddress, flow, err := backend.ReserveUDPReplyFlow(template, destination, sourceMAC)
 	if err != nil {
-		return sharedUDPRedirectBinding{}, err
+		return nil, err
 	}
-	released, installed := p.shared.sharedUDPClientTable.setSharedReplyBinding(
-		p.client,
-		p.clientState,
+	_, binding, released := p.shared.sharedUDPClientTable.bind(
+		p.client, p.clientState,
 		ECommon.OriginalDestination{Destination: destination, SourceMAC: sourceMAC},
-		redirectAddress,
-		flow,
+		redirectAddress, flow, time.Now(),
 	)
-	if !installed {
-		released = append(released, sharedUDPRedirectRelease{sharedFlow: flow})
+	p.shared.releaseFlow(released)
+	if binding == nil {
+		return nil, E.New("shared-network UDP session closed or reply alias was rejected")
 	}
-	p.shared.releaseFlows(released)
-	if binding, loaded := p.clientState.redirectBinding(destination); loaded {
-		return binding, nil
-	}
-	return sharedUDPRedirectBinding{}, E.New("shared-network UDP session closed or reply alias was rejected")
+	return binding, nil
 }
 
 func (p *sharedRewritePacket) Drop() {

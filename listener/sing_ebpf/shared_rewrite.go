@@ -271,6 +271,10 @@ func (s *sharedRewrite) stopFlowJanitor() {
 
 func (s *sharedRewrite) runFlowJanitor(ctx context.Context, done chan<- struct{}) {
 	defer close(done)
+	// UDP binding expiry needs its own cadence: a quiet TCP side must not
+	// delay it, and busy flow notifications must not trigger a full UDP scan.
+	udpSweep := time.NewTicker(min(s.inbound.udpTimeout, sharedFlowPressureSweepInterval))
+	defer udpSweep.Stop()
 	sweepTimer := time.NewTimer(sharedFlowSweepInterval)
 	sweepTimerChannel := sweepTimer.C
 	var pressureTimer *time.Timer
@@ -359,6 +363,9 @@ func (s *sharedRewrite) runFlowJanitor(ctx context.Context, done chan<- struct{}
 		select {
 		case <-ctx.Done():
 			return
+		case now := <-udpSweep.C:
+			s.releaseFlows(s.sharedUDPClientTable.sweepIdleAt(now, s.inbound.udpTimeout))
+			continue
 		case <-sweepTimerChannel:
 			sweepRequested = true
 		case <-pressureTimerChannel:
@@ -377,15 +384,6 @@ func (s *sharedRewrite) runFlowJanitor(ctx context.Context, done chan<- struct{}
 		case <-releaseTimerChannel:
 		}
 		now := time.Now()
-		if sweepRequested {
-			// Drop exhausted userspace UDP client entries on the same cadence
-			// as the flow sweep, releasing the kernel flow references their
-			// bindings held. Only then does SweepOrphanedFlows below see
-			// flowReferences==0 and retire the kernel generations; the kernel's
-			// own timeout reclaims the rest.
-			releases, _, _ := s.sharedUDPClientTable.sweepIdleAt(now, s.inbound.udpTimeout)
-			s.releaseFlows(releases)
-		}
 		if !sweepRequested {
 			_, flushErr := backend.FlushReleasedTCPFlows(now, sharedFlowReleaseFlushBudget)
 			if flushErr != nil {

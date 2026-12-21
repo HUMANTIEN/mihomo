@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	ECommon "github.com/CHIZI-0618/sing-ebpf"
 )
 
 func TestUDPClientTableSweepIdle(t *testing.T) {
@@ -40,26 +42,30 @@ func TestUDPClientTableSweepIdle(t *testing.T) {
 func TestSharedUDPClientTableSweepIdle(t *testing.T) {
 	table := &sharedUDPClientTable{}
 	client := netip.MustParseAddrPort("192.168.1.20:40001")
-	destination := netip.MustParseAddrPort("93.184.216.34:443")
-	redirect := netip.MustParseAddr("127.128.0.1")
-	table.setBinding(client, destination, redirect, false)
-	state, loaded := table.load(client)
-	if !loaded {
-		t.Fatal("client state missing after setBinding")
+	active := netip.MustParseAddrPort("192.0.2.20:443")
+	idle := netip.MustParseAddrPort("192.0.2.21:443")
+	activeToken := netip.MustParseAddr("127.128.0.1")
+	idleToken := netip.MustParseAddr("127.128.0.2")
+	activeFlow, idleFlow := new(ECommon.SharedPacketRewriteFlowHandle), new(ECommon.SharedPacketRewriteFlowHandle)
+	now := time.Now()
+	state, _, _ := table.bind(client, nil, ECommon.OriginalDestination{Destination: active}, activeToken, activeFlow, now.Add(-10*time.Minute))
+	table.bind(client, nil, ECommon.OriginalDestination{Destination: idle}, idleToken, idleFlow, now.Add(-10*time.Minute))
+	if _, hit := table.cachedPacketState(client, activeToken); hit == nil {
+		t.Fatal("active peer's inbound packet missed its binding")
 	}
-
-	state.lastActive.Store(time.Now().Add(-10 * time.Minute).UnixNano())
-	releases, _, available := table.sweepIdleAt(time.Now(), 5*time.Minute)
-	if available {
-		t.Fatal("reaping the only entry should leave no pending expiry")
+	if released := table.sweepIdleAt(now, 5*time.Minute); len(released) != 1 || released[0] != idleFlow {
+		t.Fatalf("released %v; want only the idle destination's kernel reference", released)
 	}
-	if len(releases) != 1 {
-		t.Fatalf("sweepIdleAt releases = %d, want 1", len(releases))
+	if _, hit := table.cachedPacketState(client, idleToken); hit != nil {
+		t.Fatal("expired token still resolves to its previous destination")
 	}
-	if _, loaded := table.load(client); loaded {
-		t.Fatal("idle shared client state should be reaped")
+	if binding := state.redirectBinding(active); binding == nil || binding.flow != activeFlow {
+		t.Fatal("active destination lost its reply mapping")
 	}
-	if len(table.redirectReferences) != 0 {
-		t.Fatalf("redirectReferences = %d, want 0", len(table.redirectReferences))
+	if released := table.sweepIdleAt(now.Add(6*time.Minute), 5*time.Minute); len(released) != 1 || released[0] != activeFlow {
+		t.Fatalf("released %v; want the final active reference after idling", released)
+	}
+	if _, binding, released := table.bind(client, state, ECommon.OriginalDestination{Destination: idle}, idleToken, idleFlow, now); binding != nil || released != idleFlow {
+		t.Fatal("late reply resurrected an expired client or leaked a flow reference")
 	}
 }

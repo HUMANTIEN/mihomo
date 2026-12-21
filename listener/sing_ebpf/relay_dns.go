@@ -46,9 +46,9 @@ func (s *sharedRewrite) relaySharedUDPDNS(ctx context.Context, data []byte, clie
 		s.udpWarnings.originalDestination.warn(s.inbound.logWarn, "relay hijacked shared UDP DNS: ", err)
 		return
 	}
-	binding, loaded := clientState.redirectBinding(destination)
-	if !loaded {
-		writer := &sharedRewritePacket{shared: s, client: client, clientState: clientState}
+	binding := clientState.redirectBinding(destination)
+	if binding == nil {
+		writer := sharedRewritePacket{shared: s, client: client, clientState: clientState}
 		if _, err = writer.WriteBack(reply, net.UDPAddrFromAddrPort(destination)); err != nil {
 			s.udpWarnings.cleanup.warn(s.inbound.logWarn, "write hijacked shared UDP DNS reply: ", err)
 		}
