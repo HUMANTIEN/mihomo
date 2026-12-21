@@ -10,9 +10,17 @@ as its upstream kernel backend. It carries beta.6's generated BPF objects and
 adds prompt released-route cleanup, a socket-assignment UDP first-packet race
 fix, and restoration of shared runtime resources after a crash. Mihomo
 schedules released-route reclamation by its returned grace deadline. It does
-not invoke global orphan-route cleanup on shared interfaces. The upstream UDP
-batching wrapper uses sagernet/sing packet types and is not used by Mihomo's
-metacubex/sing relay, so no throughput gain from that wrapper is claimed.
+not invoke global orphan-route cleanup on shared interfaces.
+
+The Linux/Android native UDP receive path adapts sagernet/sing's `recvmmsg`
+batching to Mihomo's existing packet API. Up to four queued datagrams are read
+per syscall and returned individually through `WaitReadFrom` and `ReadFrom`.
+Source addresses, packet ordering, buffer ownership, deadlines and close
+behavior are preserved. Unsupported syscalls fall back to the original reader.
+This applies to ordinary UDP packet sockets used by direct and relay outbounds.
+The eBPF inbound's ancillary-data receive path and per-packet writes retain
+their existing implementation. Performance depends on queued traffic and
+socket load.
 Mihomo still owns configuration, routing, DNS and Fake-IP policy, and the
 shared-interface ARP announcement lease.
 
