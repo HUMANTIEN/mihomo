@@ -24,17 +24,20 @@ import (
 const (
 	tcJanitorSweepInterval    = 5 * time.Minute
 	tcJanitorPressureInterval = 15 * time.Second
+	tcJanitorReleaseMinDelay  = 100 * time.Millisecond
 	tcJanitorIdleInterval     = 30 * time.Minute
 	tcJanitorSweepBudget      = 1024
 )
 
 // tcJanitorObservation is the input of one scheduling decision.
 type tcJanitorObservation struct {
-	pressure      bool
-	failuresGrew  bool
-	complete      bool
-	scanned       uint32
-	returnScanned uint32
+	pressure        bool
+	failuresGrew    bool
+	complete        bool
+	scanned         uint32
+	returnScanned   uint32
+	releasedPending uint32
+	releasedDue     time.Duration
 }
 
 // nextTCJanitorSchedule decides when the next sweep runs.
@@ -44,6 +47,7 @@ type tcJanitorObservation struct {
 //     full pass completes without further failures.
 //   - A complete pass that scanned nothing parks the janitor on the long idle
 //     interval instead of waking up every few minutes for an empty table.
+//   - A pending released return route schedules a pass near its grace deadline.
 //   - Otherwise keep the regular cadence.
 //
 // ReturnUsage is deliberately not consulted: it is derived from
@@ -57,14 +61,29 @@ func nextTCJanitorSchedule(observation tcJanitorObservation) (time.Duration, boo
 	} else if pressure && observation.complete {
 		pressure = false
 	}
+
+	interval := tcJanitorSweepInterval
 	switch {
-	case pressure:
-		return tcJanitorPressureInterval, true
 	case observation.complete && observation.scanned == 0 && observation.returnScanned == 0:
-		return tcJanitorIdleInterval, false
-	default:
-		return tcJanitorSweepInterval, false
+		interval = tcJanitorIdleInterval
+	case !observation.complete:
+		// Keep bounded traversals making progress without immediately rerunning
+		// a full budget when a table is large.
+		interval = tcJanitorPressureInterval
 	}
+	if observation.releasedPending > 0 {
+		due := observation.releasedDue
+		if due < tcJanitorReleaseMinDelay {
+			due = tcJanitorReleaseMinDelay
+		}
+		if due < interval {
+			interval = due
+		}
+	}
+	if pressure && interval > tcJanitorPressureInterval {
+		interval = tcJanitorPressureInterval
+	}
+	return interval, pressure
 }
 
 func (i *Inbound) startTCAssignmentJanitor() {
@@ -145,11 +164,13 @@ func (i *Inbound) runTCAssignmentJanitor(ctx context.Context, done chan<- struct
 				result.ReturnRemoved, result.ReturnScanned, result.Scanned)
 		}
 		next, nextPressure := nextTCJanitorSchedule(tcJanitorObservation{
-			pressure:      pressure,
-			failuresGrew:  failuresGrew,
-			complete:      result.Complete,
-			scanned:       result.Scanned,
-			returnScanned: result.ReturnScanned,
+			pressure:        pressure,
+			failuresGrew:    failuresGrew,
+			complete:        result.Complete,
+			scanned:         result.Scanned,
+			returnScanned:   result.ReturnScanned,
+			releasedPending: result.ReleasedPending,
+			releasedDue:     result.ReleasedDue,
 		})
 		if nextPressure && !pressure {
 			log.Warnln("[EBPF] TC return table under pressure (return_update_failures=%d); sweeping every %s",

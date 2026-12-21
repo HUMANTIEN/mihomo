@@ -5,9 +5,14 @@ data path and the optional shared-network TC (hotspot) data path. The feature
 is enabled only in builds with the `with_ebpf` build tag on Linux or Android.
 Other platforms compile with a stub that returns an explicit unsupported error.
 
-Mihomo pins [sing-ebpf `v0.1.0-beta.6.0.20261221055344-3f431f8a79d6`](https://github.com/CHIZI-0618/sing-ebpf/tree/3f431f8a79d6fb3f76e81619e735228a076efafd)
-as its upstream kernel backend. This snapshot includes Go runtime refactors
-and the same pre-generated BPF objects as beta.6; builds need neither clang nor cgo.
+Mihomo pins [sing-ebpf commit `fa247775343bbcdb0b19d782c1f183fb2e0a6382`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382)
+as its upstream kernel backend. It carries beta.6's generated BPF objects and
+adds prompt released-route cleanup, a socket-assignment UDP first-packet race
+fix, and restoration of shared runtime resources after a crash. Mihomo
+schedules released-route reclamation by its returned grace deadline. It does
+not invoke global orphan-route cleanup on shared interfaces. The upstream UDP
+batching wrapper uses sagernet/sing packet types and is not used by Mihomo's
+metacubex/sing relay, so no throughput gain from that wrapper is claimed.
 Mihomo still owns configuration, routing, DNS and Fake-IP policy, and the
 shared-interface ARP announcement lease.
 

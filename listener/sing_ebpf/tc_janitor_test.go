@@ -27,9 +27,49 @@ func TestNextTCJanitorSchedule(t *testing.T) {
 			wantPressure: false,
 		},
 		{
-			name:         "partial traversal keeps the regular cadence",
+			name:         "partial traversal schedules bounded progress",
 			observation:  tcJanitorObservation{complete: false, returnScanned: tcJanitorSweepBudget},
-			wantInterval: tcJanitorSweepInterval,
+			wantInterval: tcJanitorPressureInterval,
+			wantPressure: false,
+		},
+		{
+			name: "released returns schedule at their grace deadline",
+			observation: tcJanitorObservation{
+				complete:        true,
+				releasedPending: 3,
+				releasedDue:     2 * time.Second,
+			},
+			wantInterval: 2 * time.Second,
+			wantPressure: false,
+		},
+		{
+			name: "overdue released returns use a minimum delay",
+			observation: tcJanitorObservation{
+				complete:        true,
+				releasedPending: 1,
+				releasedDue:     0,
+			},
+			wantInterval: tcJanitorReleaseMinDelay,
+			wantPressure: false,
+		},
+		{
+			name: "release deadline does not delay bounded traversal progress",
+			observation: tcJanitorObservation{
+				complete:        false,
+				releasedPending: 1,
+				releasedDue:     time.Minute,
+			},
+			wantInterval: tcJanitorPressureInterval,
+			wantPressure: false,
+		},
+		{
+			name: "release deadline overrides idle parking",
+			observation: tcJanitorObservation{
+				complete:        true,
+				releasedPending: 1,
+				releasedDue:     2 * time.Second,
+			},
+			wantInterval: 2 * time.Second,
 			wantPressure: false,
 		},
 		{
