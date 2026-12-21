@@ -5,9 +5,9 @@ data path and the optional shared-network TC (hotspot) data path. The feature
 is enabled only in builds with the `with_ebpf` build tag on Linux or Android.
 Other platforms compile with a stub that returns an explicit unsupported error.
 
-Mihomo uses [sing-ebpf v0.1.0-beta.6](https://github.com/CHIZI-0618/sing-ebpf/tree/v0.1.0-beta.6)
-as its upstream kernel backend. The pinned module includes both the Go loader
-and its matching pre-generated BPF objects; builds need neither clang nor cgo.
+Mihomo pins [sing-ebpf `v0.1.0-beta.6.0.20261221055344-3f431f8a79d6`](https://github.com/CHIZI-0618/sing-ebpf/tree/3f431f8a79d6fb3f76e81619e735228a076efafd)
+as its upstream kernel backend. This snapshot includes Go runtime refactors
+and the same pre-generated BPF objects as beta.6; builds need neither clang nor cgo.
 Mihomo still owns configuration, routing, DNS and Fake-IP policy, and the
 shared-interface ARP announcement lease.
 
@@ -287,6 +287,18 @@ and program file descriptors, closes the internal listeners, removes
 shared-network TC attachments and local routes, and unregisters the socket
 protect function. No BPF objects are pinned by the implementation, so stopping
 mihomo leaves no persistent program or map names.
+
+After an unclean exit, classic `clsact` filters can outlive the process.
+Mihomo does not run the upstream interface-wide stale-filter cleanup on
+startup, reload, or shutdown. That API checks exact sing-ebpf filter
+identities and skips slots held by compatible live runtimes in the same
+network namespace. It leaves TCX links, qdiscs, and nonmatching filters
+untouched, but it cannot attribute an unheld slot to a particular Mihomo
+inbound. In particular, some slot-0 identities are also used by older builds.
+If diagnosing suspected leftovers, inspect both directions of the affected
+interface in its network namespace. Remove only filters confirmed to belong
+to the stopped instance; do not flush the qdisc or remove other inbounds' or
+Tailscale's filters.
 
 ## Relationship with TUN, TProxy, and Redir
 
