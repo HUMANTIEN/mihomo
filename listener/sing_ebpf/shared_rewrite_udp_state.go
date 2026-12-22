@@ -33,12 +33,14 @@ type sharedUDPClientState struct {
 }
 
 type sharedUDPRedirectBinding struct {
-	original   ECommon.OriginalDestination
-	address    netip.Addr
-	packetInfo []byte
-	flow       *ECommon.SharedPacketRewriteFlowHandle
-	replyAlias bool
-	lastActive time.Time
+	original    ECommon.OriginalDestination
+	address     netip.Addr
+	packetInfo  []byte
+	flow        *ECommon.SharedPacketRewriteFlowHandle
+	replyAlias  bool
+	lastActive  time.Time
+	dnsInFlight int
+	retired     bool
 }
 
 func (t *sharedUDPClientTable) clientShard(client netip.AddrPort) *sharedUDPClientShard {
@@ -112,7 +114,11 @@ func (t *sharedUDPClientTable) bind(client netip.AddrPort, expected *sharedUDPCl
 	var release *ECommon.SharedPacketRewriteFlowHandle
 	if previous != nil {
 		state.removeBinding(destination, previous)
-		release = previous.flow
+		if previous.dnsInFlight > 0 {
+			previous.retired = true
+		} else {
+			release = previous.flow
+		}
 	}
 	state.bindings[destination] = binding
 	state.tokens[token] = destination
@@ -141,7 +147,7 @@ func (t *sharedUDPClientTable) sweepIdleAt(now time.Time, idleTimeout time.Durat
 		for client, state := range shard.clients {
 			state.access.Lock()
 			for dest, binding := range state.bindings {
-				if !binding.lastActive.After(deadline) {
+				if binding.dnsInFlight == 0 && !binding.lastActive.After(deadline) {
 					state.removeBinding(dest, binding)
 					released = append(released, binding.flow)
 				}
@@ -154,6 +160,35 @@ func (t *sharedUDPClientTable) sweepIdleAt(now time.Time, idleTimeout time.Durat
 		shard.access.Unlock()
 	}
 	return released
+}
+
+// Pin one destination only. Other idle bindings belonging to this client can
+// still expire, and a replacement keeps the old flow until its last DNS reply.
+func (t *sharedUDPClientTable) retainDNS(client netip.AddrPort, state *sharedUDPClientState, binding *sharedUDPRedirectBinding) bool {
+	shard := t.clientShard(client)
+	shard.access.RLock()
+	defer shard.access.RUnlock()
+	if shard.clients[client] != state {
+		return false
+	}
+	state.access.Lock()
+	defer state.access.Unlock()
+	if state.bindings[binding.original.Destination] != binding {
+		return false
+	}
+	binding.dnsInFlight++
+	return true
+}
+
+func (s *sharedUDPClientState) releaseDNS(binding *sharedUDPRedirectBinding) *ECommon.SharedPacketRewriteFlowHandle {
+	s.access.Lock()
+	defer s.access.Unlock()
+	binding.lastActive = time.Now()
+	binding.dnsInFlight--
+	if binding.retired && binding.dnsInFlight == 0 {
+		return binding.flow
+	}
+	return nil
 }
 
 func (s *sharedUDPClientState) redirectBinding(destination netip.AddrPort) *sharedUDPRedirectBinding {

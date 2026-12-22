@@ -63,7 +63,7 @@ func (i *Inbound) newCgroupTCPConnection(conn net.Conn) {
 		return
 	}
 	if hijackDNS(i.localDNSMode, original.Destination) {
-		go i.relayTCPDNS(i.cgroupDNSContext(), conn)
+		i.startTCPDNSRelay(i.cgroupDNSContext(), conn, source.Addr())
 		return
 	}
 	metadata := &C.Metadata{
@@ -101,7 +101,7 @@ func (i *Inbound) newTCConnection(backend *ECommon.TCBackend, conn net.Conn) {
 		return
 	}
 	if hijackDNS(dnsMode, destination) {
-		go i.relayTCPDNS(i.tcDNSContext(assignment.Path, assignment.InterfaceIndex, source.Addr()), conn)
+		i.startTCPDNSRelay(i.tcDNSContext(assignment.Path, assignment.InterfaceIndex, source.Addr()), conn, source.Addr())
 		return
 	}
 	metadata := &C.Metadata{
@@ -161,7 +161,7 @@ func (i *Inbound) newCgroupPacket(data []byte, oob []byte, source netip.AddrPort
 	}
 	if hijackDNS(i.localDNSMode, original.Destination) {
 		clientState := i.udpClientTable.loadOrCreate(client)
-		i.relayUDPDNS(i.cgroupDNSContext(), data, client, clientState, original.Destination)
+		i.startUDPDNSRelay(i.cgroupDNSContext(), data, client, clientState, original.Destination)
 		return
 	}
 	i.forwardLocalUDP(data, client, original.Destination, original.ConnectedUDP)
@@ -197,7 +197,7 @@ func (i *Inbound) newTCPacket(backend *ECommon.TCBackend, data []byte, oob []byt
 	i.udpClientTable.setDirectBinding(client, destination, sourceMAC, assignment.SocketCookie)
 	if hijackDNS(dnsMode, destination) {
 		clientState := i.udpClientTable.loadOrCreate(client)
-		i.relayUDPDNS(i.tcDNSContext(assignment.Path, assignment.InterfaceIndex, client.Addr()), data, client, clientState, destination)
+		i.startUDPDNSRelay(i.tcDNSContext(assignment.Path, assignment.InterfaceIndex, client.Addr()), data, client, clientState, destination)
 		return
 	}
 	i.forwardLocalUDP(data, client, destination, false)

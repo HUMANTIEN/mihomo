@@ -54,6 +54,7 @@ type udpClientState struct {
 	bindings        map[netip.AddrPort]udpRedirectBinding
 	replyAliasCount uint16
 	closed          bool
+	dnsInFlight     int
 	cgroupDataPlane bool
 	cgroupOriginals map[netip.Addr]commonEBPF.OriginalDestination
 	lastActive      atomic.Int64 // UnixNano; any client-to-proxy or proxy-to-client UDP activity
@@ -264,8 +265,12 @@ func (t *udpClientTable) delete(client netip.AddrPort, expected *udpClientState)
 	if shard.clients[client] != expected {
 		return nil
 	}
-	delete(shard.clients, client)
 	expected.access.Lock()
+	if expected.dnsInFlight > 0 {
+		expected.access.Unlock()
+		return nil
+	}
+	delete(shard.clients, client)
 	redirects := make([]netip.Addr, 0, len(expected.cgroupOriginals))
 	for address := range expected.cgroupOriginals {
 		redirects = append(redirects, address)
@@ -277,6 +282,34 @@ func (t *udpClientTable) delete(client netip.AddrPort, expected *udpClientState)
 	expected.replyAliasCount = 0
 	expected.access.Unlock()
 	return redirects
+}
+
+// retainDNS pins a live client mapping until its asynchronous DNS reply has
+// finished. The shard lock serializes admission with idle expiry and Drop.
+func (t *udpClientTable) retainDNS(client netip.AddrPort, state *udpClientState) bool {
+	shard := t.clientShard(client)
+	shard.access.RLock()
+	defer shard.access.RUnlock()
+	if shard.clients[client] != state {
+		return false
+	}
+	state.access.Lock()
+	defer state.access.Unlock()
+	if state.closed {
+		return false
+	}
+	state.dnsInFlight++
+	return true
+}
+
+func (t *udpClientTable) releaseDNS(state *udpClientState) {
+	state.access.Lock()
+	state.lastActive.Store(time.Now().UnixNano())
+	state.dnsInFlight--
+	state.access.Unlock()
+	if t.wake != nil {
+		t.wake()
+	}
 }
 
 func (s *udpClientState) isCgroupDataPlane() bool {
@@ -309,8 +342,12 @@ func (t *udpClientTable) sweepIdleAt(now time.Time, idleTimeout time.Duration) (
 				}
 				continue
 			}
-			delete(shard.clients, client)
 			state.access.Lock()
+			if state.dnsInFlight > 0 || state.lastActive.Load() > deadline {
+				state.access.Unlock()
+				continue
+			}
+			delete(shard.clients, client)
 			state.closed = true
 			state.cgroupDataPlane = false
 			state.replyAliasCount = 0

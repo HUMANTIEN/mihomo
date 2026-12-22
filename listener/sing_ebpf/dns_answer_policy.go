@@ -150,7 +150,7 @@ func (i *Inbound) tcDNSMode(path uint8) (string, bool) {
 }
 
 func (i *Inbound) cgroupDNSContext() context.Context {
-	return dnsAnswerContext(context.Background(), i.dnsAnswerPolicies.local, func() bool {
+	return dnsAnswerContext(i.dnsLimiter().ctx, i.dnsAnswerPolicies.local, func() bool {
 		if !i.localIPv6 || !i.redirectIPv6Prefix.IsValid() || !i.fakeIPIPv6Prefix.IsValid() {
 			return false
 		}
@@ -169,7 +169,7 @@ func cgroupDNSIPv6Attached(modes map[string]string, udp bool) bool {
 
 func (i *Inbound) tcDNSContext(path uint8, interfaceIndex uint32, source netip.Addr) context.Context {
 	shared := path == ECommon.TCPathShared
-	return dnsAnswerContext(context.Background(), i.dnsAnswerPolicies.selectPolicy(shared, source), func() bool {
+	return dnsAnswerContext(i.dnsLimiter().ctx, i.dnsAnswerPolicies.selectPolicy(shared, source), func() bool {
 		if !(shared && i.sharedIPv6 || !shared && i.localIPv6) || !i.fakeIPIPv6Prefix.IsValid() {
 			return false
 		}
@@ -192,7 +192,7 @@ func (i *Inbound) tcDNSIPv6Attached(shared bool, interfaceIndex uint32) bool {
 
 func (s *sharedRewrite) dnsContext(source netip.Addr, interfaceIndex uint32) context.Context {
 	i := s.inbound
-	return dnsAnswerContext(context.Background(), i.dnsAnswerPolicies.selectPolicy(true, source), func() bool {
+	return dnsAnswerContext(i.dnsLimiter().ctx, i.dnsAnswerPolicies.selectPolicy(true, source), func() bool {
 		if !i.sharedIPv6 || !i.redirectIPv6Prefix.IsValid() || !i.fakeIPIPv6Prefix.IsValid() {
 			return false
 		}

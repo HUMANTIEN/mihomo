@@ -30,6 +30,23 @@ lookup instead. Availability still depends on the kernel and the delivery
 path; the upgrade does not change the default interception scopes or make
 socket assignment non-experimental.
 
+## DNS concurrency and diagnostics
+
+DNS relay admission follows the resource-bounding approach in liuran001/mihomo
+at `b2e3578838a0b734b354dacf119f5a1619627dbe`. UDP queries and TCP connections
+have independent limits of 256 and 128. Once half a budget is occupied, a
+source address is limited to 16 UDP queries or 8 TCP connections. Overloaded
+UDP queries receive REFUSED and overloaded TCP connections are closed.
+UDP resolution runs asynchronously, with the exact reply binding retained
+until completion. Closing the inbound cancels and waits for admitted work.
+
+Compare local cgroup against local TC, and shared Ethernet packet rewriting
+against shared socket assignment, separately. cgroup intercepts local sockets
+and requires an appropriate cgroup-v2 scope. Shared packet rewriting supports
+Ethernet. Socket assignment additionally supports raw-IP interfaces such as
+Tailscale and requires the matching kernel helpers. A short echo measurement
+does not establish production throughput or justify changing every deployment.
+
 ## Supported environments
 
 - Operating systems: Linux, Android.

@@ -73,6 +73,9 @@ type Inbound struct {
 	selfBypassCgroup bool
 	processTracker   *ECommon.ProcessTracker
 
+	dnsRelayOnce sync.Once
+	dnsRelays    *dnsRelayLimiter
+
 	listeners         internalListenerSet
 	udpClientTable    udpClientTable
 	udpReplySockets   udpReplySocketPool
@@ -831,6 +834,7 @@ func (i *Inbound) isCgroupRedirectAddress(address netip.Addr) bool {
 func (i *Inbound) Close() error {
 	var closeErr error
 	i.closeOnce.Do(func() {
+		i.dnsLimiter().close()
 		if i.protectRegistered {
 			if i.unregisterSocketProtect != nil {
 				i.unregisterSocketProtect()

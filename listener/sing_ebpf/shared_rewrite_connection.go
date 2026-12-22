@@ -12,7 +12,6 @@ import (
 	ECommon "github.com/CHIZI-0618/sing-ebpf"
 	"github.com/metacubex/mihomo/adapter/inbound"
 	N "github.com/metacubex/mihomo/common/net"
-	"github.com/metacubex/mihomo/component/resolver"
 	C "github.com/metacubex/mihomo/constant"
 
 	E "github.com/metacubex/sing/common/exceptions"
@@ -47,11 +46,11 @@ func (s *sharedRewrite) NewConnection(conn net.Conn) {
 		_ = conn.Close()
 		return
 	}
+	wrapped := &sharedRewriteConn{Conn: conn, shared: s, flow: flow}
 	if hijackDNS(s.inbound.sharedDNSMode, original.Destination) {
-		go s.relayTCPDNS(conn, flow, client.Addr())
+		s.inbound.startTCPDNSRelay(s.dnsContext(client.Addr(), flow.InterfaceIndex()), wrapped, client.Addr())
 		return
 	}
-	wrapped := &sharedRewriteConn{Conn: conn, shared: s, flow: flow}
 	metadata := &C.Metadata{
 		NetWork: C.TCP,
 		Type:    C.EBPF,
@@ -103,7 +102,7 @@ func (s *sharedRewrite) NewPacket(data []byte, oob []byte, source netip.AddrPort
 	}
 	destination := binding.original.Destination
 	if hijackDNS(s.inbound.sharedDNSMode, destination) {
-		s.relaySharedUDPDNS(s.dnsContext(client.Addr(), binding.flow.InterfaceIndex()), data, client, clientState, destination)
+		s.startUDPDNSRelay(s.dnsContext(client.Addr(), binding.flow.InterfaceIndex()), data, client, clientState, binding)
 		return
 	}
 	s.forwardSharedUDP(data, client, destination, clientState)
@@ -127,13 +126,6 @@ func (s *sharedRewrite) forwardSharedUDP(data []byte, client netip.AddrPort, des
 		lAddr:       N.NewCustomAddr(C.EBPF.String(), client.String(), net.UDPAddrFromAddrPort(client)),
 	}
 	s.inbound.tunnel.HandleUDPPacket(packet, metadata)
-}
-
-func (s *sharedRewrite) relayTCPDNS(conn net.Conn, flow *ECommon.SharedPacketRewriteFlowHandle, source netip.Addr) {
-	wrapped := &sharedRewriteConn{Conn: conn, shared: s, flow: flow}
-	if err := resolver.RelayDnsConn(s.dnsContext(source, flow.InterfaceIndex()), wrapped, resolver.DefaultDnsReadTimeout); err != nil {
-		s.udpWarnings.cleanup.warn(s.inbound.logWarn, "relay hijacked shared TCP DNS: ", err)
-	}
 }
 
 func (s *sharedRewrite) releaseFlows(flows []*ECommon.SharedPacketRewriteFlowHandle) {
