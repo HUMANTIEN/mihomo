@@ -59,7 +59,7 @@ jobs:
         run: |
           sudo modprobe tun
           go test -mod=readonly -c -tags with_gvisor,with_ebpf,ebpf_integration -o "$RUNNER_TEMP/raw-shared.test" ./listener/sing_ebpf
-          sudo "$RUNNER_TEMP/raw-shared.test" -test.run '^TestRawSharedSocketAssign$' -test.v
+          sudo "$RUNNER_TEMP/raw-shared.test" -test.run '^(TestRawSharedSocketAssign|TestSharedEthernetDataPlaneComparison|TestLocalDataPlaneComparison)$' -test.v -test.timeout 90s
 
   build:
     needs:
