@@ -5,6 +5,10 @@
 
 <h3 align="center">HUMANTIEN’s Mihomo fork — optional Linux eBPF transparent proxy / 可选 Linux eBPF 透明代理</h3>
 
+本地 Gitea 开发镜像：http://192.168.50.50:3300/HTT0715/Mihomo-ebpf
+
+本工作树设置 `remote.pushDefault=gitea`、`core.hooksPath=.githooks`，每次正常提交后自动推送 Gitea 同名分支；上游拉取配置保持不变。钩子只推送已有提交，不自动暂存、不强推；失败时本地提交仍保留并显示重试命令。新克隆需显式设置 `gitea` 远端及上述 Git 配置。
+
 <p align="center">
   <a href="https://goreportcard.com/report/github.com/MetaCubeX/mihomo">
     <img src="https://goreportcard.com/badge/github.com/MetaCubeX/mihomo?style=flat-square">
@@ -36,7 +40,7 @@ This [HUMANTIEN fork](https://github.com/HUMANTIEN/mihomo) builds on [MetaCubeX/
 
 本项目是基于 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 的 HUMANTIEN 分支，增加可选的 eBPF 透明入站。支持本机 TC 或 cgroup、LAN／容器网络／热点的共享 TC，以及两者同时启用的混合模式；共享流量可按下游接口和源网段限定。当前后端已在 ImmortalWrt 隔离环境验证三层 TUN IPv4/IPv6 TCP、UDP、DNS、严格来源和 Ethernet 共存，不代表其他设备或内核均兼容。
 
-- **Upstream backend / 上游后端：** This fork pins [CHIZI-0618/sing-ebpf `fa247775343b`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382), eleven commits after beta.6. It adds prompt reclamation of released TC return routes, a socket-assignment UDP first-packet race fix and crash-safe resource restoration. Mihomo consumes the route-release deadlines; it does not invoke global orphan-route cleanup on shared interfaces. The Linux/Android native UDP receive path now ports sagernet/sing's `recvmmsg` batching into Mihomo's packet API, serving queued datagrams in order and retaining buffer ownership, deadlines and close semantics. / 本分支固定到 beta.6 后的 11 个提交，加入 TC 回程记录及时回收、socket_assign UDP 首包竞争修复及崩溃后资源恢复。Mihomo 会按回程记录到期时间调度回收，不会在共用接口上调用全局孤儿路由清理。Linux/Android 原生 UDP 接收路径已将 sagernet/sing 的 recvmmsg 批处理移植到 Mihomo 报文接口，按序交付队列数据，并保留缓冲区归属、超时及关闭语义。
+- **Upstream backend / 上游后端：** This fork pins [CHIZI-0618/sing-ebpf `v0.1.0-beta.8`](https://github.com/CHIZI-0618/sing-ebpf/tree/v0.1.0-beta.8), which adds ordered UDP release reclamation, a shared flow grace-deadline queue, nested PID bypass handling, internal-route isolation, and redirect-peer/private-netkit-mirror optimizations. Mihomo consumes route-release deadlines and keeps its scoped cleanup behavior on shared interfaces. The Linux/Android native UDP receive path adapts sagernet/sing's `recvmmsg` batching to Mihomo's packet API, preserving order, buffer ownership, deadlines and close semantics. / 本分支固定到 [CHIZI-0618/sing-ebpf `v0.1.0-beta.8`](https://github.com/CHIZI-0618/sing-ebpf/tree/v0.1.0-beta.8)，包含 UDP 有序释放回收、共享 flow 宽限期队列、嵌套 PID bypass 修复、内部路由隔离，以及 redirect_peer 和 private netkit mirror 优化。Mihomo 按回收期限处理路由，并在共享接口上保持限定范围的清理策略。Linux/Android 原生 UDP 接收路径将 sagernet/sing 的 `recvmmsg` 批处理接入 Mihomo 报文接口，保留顺序、缓冲区归属、超时与关闭语义。
 - **Mainline baseline / 主线基线：** The fork began at Alpha merge `03739401357a872eb4712c9a0131547a56016115`, containing MetaCubeX/mihomo v1.19.34 plus 27 later Alpha commits. That merge is four commits behind v1.19.35. / **主线基线：** 分支起点为 Alpha 合并提交 `03739401357a872eb4712c9a0131547a56016115`，包含主线 v1.19.34 和后续 27 个 Alpha 提交；该点比 v1.19.35 少 4 个提交。
 - **DNS policy / DNS 策略：** Local and shared traffic can use different DNS modes: `hijack` (default), `respect_policy` (also `respect_bypass`), or `off`. For example, leave host port 53 alone with `local.dns-mode: off` while using `shared.dns-mode: respect_policy` to intercept selected clients. Shared source-CIDR rules can choose real or fake A replies and suppress AAAA or return synthetic AAAA when prerequisites are met. These answer policies do not control encrypted DNS or direct IPv6 connections. / 本机与共享流量可分别选择 `hijack`（默认）、`respect_policy`（也可写作 `respect_bypass`）或 `off`。例如，本机使用 `off` 保留原有 53 端口 DNS，共享侧使用 `respect_policy` 接管符合条件的客户端查询。共享侧可按源网段选择真实或 Fake-IP A 记录，并禁止 AAAA 返回，或在满足条件时返回合成 AAAA。应答策略不限制加密 DNS 或直接 IPv6 连接。
 

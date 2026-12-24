@@ -5,12 +5,13 @@ data path and the optional shared-network TC (hotspot) data path. The feature
 is enabled only in builds with the `with_ebpf` build tag on Linux or Android.
 Other platforms compile with a stub that returns an explicit unsupported error.
 
-Mihomo pins [sing-ebpf commit `fa247775343bbcdb0b19d782c1f183fb2e0a6382`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382)
-as its upstream kernel backend. It carries beta.6's generated BPF objects and
-adds prompt released-route cleanup, a socket-assignment UDP first-packet race
-fix, and restoration of shared runtime resources after a crash. Mihomo
-schedules released-route reclamation by its returned grace deadline. It does
-not invoke global orphan-route cleanup on shared interfaces.
+Mihomo pins [sing-ebpf `v0.1.0-beta.8`](https://github.com/CHIZI-0618/sing-ebpf/tree/v0.1.0-beta.8)
+as its upstream kernel backend. The release includes ordered UDP release
+reclamation, a shared flow grace-deadline queue, nested PID bypass handling,
+internal-route isolation, and redirect-peer/private-netkit-mirror optimizations.
+Mihomo schedules released-route reclamation by returned grace deadlines and
+keeps cleanup scoped on shared interfaces rather than invoking global orphan
+route cleanup.
 
 The Linux/Android native UDP receive path adapts sagernet/sing's `recvmmsg`
 batching to Mihomo's existing packet API. Up to four queued datagrams are read

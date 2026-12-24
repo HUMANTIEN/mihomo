@@ -246,6 +246,31 @@ func TestNewRoundTripperALPNRouting(t *testing.T) {
 	}
 }
 
+func TestPollingIntervalInitial(t *testing.T) {
+	testCases := []struct {
+		name  string
+		value int
+		want  int
+	}{
+		{name: "zero uses safe default", value: 0, want: 200},
+		{name: "negative uses safe default", value: -1, want: 200},
+		{name: "positive is preserved", value: 20, want: 20},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel() // Keep the session from issuing network requests.
+			client := &Client{ctx: ctx, cfg: Config{PollingIntervalInitial: tc.value}}
+			session, err := client.newSession()
+			require.NoError(t, err)
+			defer session.Close()
+			require.Equal(t, tc.want, session.currentPollingInterval)
+			require.Positive(t, session.currentPollingInterval)
+		})
+	}
+}
+
 func testConfig() Config {
 	return Config{
 		KCP: mkcp.Config{
