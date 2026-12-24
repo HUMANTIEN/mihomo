@@ -1,11 +1,23 @@
 #!/bin/sh
-# Push only the current committed branch; never stage files or force-update history.
+# Push only the current committed branch to both configured mirrors.
 set -eu
 branch=$(git symbolic-ref --quiet --short HEAD) || {
-    printf "%s\n" "Gitea auto-push skipped: detached HEAD. Push the intended branch manually." >&2
+    printf '%s
+' 'Gitea/GitHub auto-push skipped: detached HEAD. Push the intended branch manually.' >&2
     exit 1
 }
-if ! GIT_TERMINAL_PROMPT=0 git -c credential.interactive=never -c http.connectTimeout=5 -c http.lowSpeedLimit=1 -c http.lowSpeedTime=30 push gitea "HEAD:refs/heads/$branch"; then
-    printf "%s\n" "Commit saved locally, but Gitea auto-push failed. Retry: git push gitea HEAD:refs/heads/$branch" >&2
-    exit 1
-fi
+failed=0
+for remote in gitea origin; do
+    if ! git remote get-url "$remote" >/dev/null 2>&1; then
+        printf 'auto-push skipped: remote %s is not configured
+' "$remote" >&2
+        failed=1
+        continue
+    fi
+    if ! GIT_TERMINAL_PROMPT=0 git -c credential.interactive=never -c http.connectTimeout=5 -c http.lowSpeedLimit=1 -c http.lowSpeedTime=30 push "$remote" "HEAD:refs/heads/$branch"; then
+        printf 'Commit saved locally, but %s auto-push failed. Retry: git push %s HEAD:refs/heads/%s
+' "$remote" "$remote" "$branch" >&2
+        failed=1
+    fi
+done
+[ "$failed" -eq 0 ]

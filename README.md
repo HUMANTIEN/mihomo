@@ -5,7 +5,9 @@
 
 <h3 align="center">HUMANTIEN’s Mihomo fork — optional Linux eBPF transparent proxy / 可选 Linux eBPF 透明代理</h3>
 
-本地 Gitea 开发镜像：http://192.168.50.50:3300/HTT0715/Mihomo-ebpf
+GitHub and local Gitea mirrors:
+- GitHub: https://github.com/HUMANTIEN/mihomo
+- Gitea: http://192.168.50.50:3300/HTT0715/Mihomo-ebpf
 
 本工作树设置 `remote.pushDefault=gitea`、`core.hooksPath=.githooks`，每次正常提交后自动推送 Gitea 同名分支；上游拉取配置保持不变。钩子只推送已有提交，不自动暂存、不强推；失败时本地提交仍保留并显示重试命令。新克隆需显式设置 `gitea` 远端及上述 Git 配置。
 
