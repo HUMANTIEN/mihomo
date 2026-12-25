@@ -3,43 +3,8 @@ package config
 import (
 	"testing"
 
-	C "github.com/metacubex/mihomo/constant"
 	"github.com/stretchr/testify/assert"
 )
-
-func TestPlatformDirectExplicitSelection(t *testing.T) {
-	cfg := &RawConfig{
-		Proxy: []map[string]any{
-			{"name": "relay", "type": "socks5", "server": "127.0.0.1", "port": 1080},
-			{"name": "optimized", "type": "platform-direct"},
-		},
-		ProxyGroup: []map[string]any{
-			{"name": "all", "type": "select", "include-all": true},
-			{"name": "platform", "type": "select", "proxies": []string{"optimized", "DIRECT", "all"}},
-		},
-	}
-	proxies, providers, err := parseProxies(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		for _, p := range providers {
-			if closer, ok := p.(interface{ Close() error }); ok {
-				_ = closer.Close()
-			}
-		}
-	}()
-	group := func(name string) []string {
-		var names []string
-		for _, p := range proxies[name].Adapter().(interface{ Proxies() []C.Proxy }).Proxies() {
-			names = append(names, p.Name())
-		}
-		return names
-	}
-	assert.Equal(t, []string{"relay"}, group("all"))
-	assert.Equal(t, []string{"optimized", "DIRECT", "all"}, group("platform"))
-	assert.Equal(t, C.PlatformDirect, proxies["platform"].Unwrap(nil, false).Type())
-}
 
 func TestValidateDialerProxies(t *testing.T) {
 	testCases := []struct {

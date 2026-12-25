@@ -919,12 +919,7 @@ func parseProxies(cfg *RawConfig) (proxies map[string]C.Proxy, providersMap map[
 		}
 		proxies[proxy.Name()] = proxy
 		proxyList = append(proxyList, proxy.Name())
-		// Platform optimization is an explicitly selected direct egress, not
-		// a relay node. Do not let existing include-all proxy groups select it
-		// and accidentally send unrelated traffic directly.
-		if proxy.Type() != C.PlatformDirect {
-			AllProxies = append(AllProxies, proxy.Name())
-		}
+		AllProxies = append(AllProxies, proxy.Name())
 	}
 
 	// keep the original order of ProxyGroups in config file

@@ -55,7 +55,6 @@ const (
 	ZeroTier
 	EasyTier
 	GostRelay
-	PlatformDirect
 )
 
 const (
@@ -181,8 +180,6 @@ func (at AdapterType) String() string {
 	switch at {
 	case Direct:
 		return "Direct"
-	case PlatformDirect:
-		return "PlatformDirect"
 	case Reject:
 		return "Reject"
 	case RejectDrop:

@@ -48,28 +48,6 @@ This [HUMANTIEN fork](https://github.com/HUMANTIEN/mihomo) builds on [MetaCubeX/
 
 See [eBPF inbound / eBPF 入站文档](docs/ebpf-inbound.md) for runtime requirements and configuration details.
 
-### Platform direct outbound / 平台优化直连出口
-
-`type: platform-direct` has no relay server. For named TCP 443 destinations, it tries addresses from the direct resolver and up to two optional HTTPS DNS (`doh`) endpoints, accepting only a successful TLS handshake verified for the original hostname. The application then negotiates its own TLS on a fresh direct connection. UDP and other ports use ordinary direct behavior. The probe cannot verify page loads or game login; no proxy is selected automatically.
-
-`type: platform-direct` 不使用中转节点。对带域名的 TCP 443 连接，它从直连解析和最多两个可选的 `doh` 地址收集候选，并校验原域名的 TLS 握手，再为应用建立独立的直连连接。UDP 和其他端口按普通直连处理。探测不代表页面或游戏登录一定可用，也不会自动切换到代理。
-
-```yaml
-proxies:
-  - name: SC-PLATFORM-OPTIMIZED
-    type: platform-direct
-    doh: [https://doh.pub/dns-query, https://doh.360.cn/dns-query]
-proxy-groups:
-  - name: SC-PLATFORM
-    type: select
-    proxies: [SC-PLATFORM-OPTIMIZED, DIRECT]
-rules:
-  - DOMAIN,store.steampowered.com,SC-PLATFORM
-  - MATCH,DIRECT
-```
-
-For manual proxy fallback, add an existing proxy group to `SC-PLATFORM` and choose it in the dashboard. Explicitly reference this outbound: it is excluded from `include-all` groups so unrelated traffic does not silently go direct. / 如需备用节点，在 `SC-PLATFORM` 加入现有策略组并在面板手动切换。该出口不会被 `include-all` 自动收录。
-
 ### Install with ShellCrash / 通过 ShellCrash 安装（推荐）
 
 Follow the [HUMANTIEN ShellCrash `dev` installation guide](https://github.com/HUMANTIEN/ShellCrash/blob/dev/README_CN.md#ebpf-版本安装). Select the Meta core and the eBPF routing mode in ShellCrash, then configure local, LAN/container, or hybrid interception. On Linux amd64/arm64 ShellCrash downloads and verifies the matching dedicated core automatically if one is not already installed. The regular core is kept separate.

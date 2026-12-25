@@ -132,13 +132,6 @@ func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error)
 			break
 		}
 		proxy = outbound.NewDirectWithOption(*directOption)
-	case "platform-direct":
-		platformOption := &outbound.PlatformDirectOption{DirectOption: outbound.DirectOption{BasicOption: basicOption}}
-		err = decoder.Decode(mapping, platformOption)
-		if err != nil {
-			break
-		}
-		proxy, err = outbound.NewPlatformDirect(*platformOption)
 	case "dns":
 		dnsOptions := &outbound.DnsOption{BasicOption: basicOption}
 		err = decoder.Decode(mapping, dnsOptions)
@@ -245,10 +238,6 @@ func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error)
 			return nil, err
 		}
 		if muxOption.Enabled {
-			if proxy.Type() == C.PlatformDirect {
-				_ = proxy.Close()
-				return nil, fmt.Errorf("platform-direct does not support smux")
-			}
 			wrapped, err := outbound.NewSingMux(*muxOption, proxy)
 			if err != nil {
 				_ = proxy.Close()
